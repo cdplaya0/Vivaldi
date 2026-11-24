@@ -211,6 +211,15 @@ class TidalService:
         )
         return normalize_track_details(payload)
 
+    async def track_isrc(self, track_id: str) -> str | None:
+        payload = await self._account_request(
+            "GET", f"/tracks/{track_id}", params={"countryCode": self.country_code}
+        )
+        data = payload.get("data")
+        attributes = data.get("attributes") if isinstance(data, dict) else None
+        isrc = attributes.get("isrc") if isinstance(attributes, dict) else None
+        return str(isrc) if isrc else None
+
     async def tracks_by_ids(self, track_ids: list[str]) -> dict[str, dict[str, object]]:
         unique_ids = list(dict.fromkeys(track_ids))
         tracks: dict[str, dict[str, object]] = {}

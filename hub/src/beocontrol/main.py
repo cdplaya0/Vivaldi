@@ -9,6 +9,7 @@ from .api.routes_hue import create_hue_routes
 from .api.routes_scenes import create_scene_routes
 from .api.routes_speakers import create_speaker_routes
 from .api.routes_tidal import create_tidal_routes
+from .bpm import BpmLookup
 from .config import get_settings
 from .hue import HueService
 from .scenes.store import SceneStore
@@ -26,7 +27,11 @@ tidal = TidalService(
     settings.tidal_country_code,
     settings.tidal_auth_file,
 )
-hue = HueService(Path(__file__).resolve().parents[3] / "data" / "hue.json", manager.get)
+hue = HueService(
+    Path(__file__).resolve().parents[3] / "data" / "hue.json",
+    manager.get,
+    bpm_lookup=BpmLookup(tidal.track_isrc, Path(__file__).resolve().parents[3] / "data" / "bpm.json"),
+)
 
 
 @asynccontextmanager

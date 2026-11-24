@@ -6,7 +6,8 @@ import io
 import ipaddress
 import json
 import logging
-from collections.abc import Callable
+import re
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 POLL_SECONDS = 4.0
 MAX_ARTWORK_BYTES = 5 * 1024 * 1024
 PALETTE_SIZE = 3
+MAX_PULSE_COMMANDS_PER_SECOND = 6
 
 
 class HueError(Exception):
@@ -41,6 +43,8 @@ class SyncConfig(BaseModel):
     targets: list[SyncTarget] = Field(default_factory=list, max_length=100)
     brightness: int = Field(default=80, ge=1, le=100)
     transition_ms: int = Field(default=2000, ge=0, le=10000)
+    pulse: bool = False
+    pulse_depth: int = Field(default=40, ge=10, le=80)
 
 
 def rgb_to_xy(red: int, green: int, blue: int) -> tuple[float, float]:
@@ -111,9 +115,15 @@ class HueService:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         artwork_transport: httpx.AsyncBaseTransport | None = None,
+        bpm_lookup: Callable[[str], Awaitable[float | None]] | None = None,
     ) -> None:
         self.state_file = state_file
         self.get_speaker = get_speaker
+        self._bpm_lookup = bpm_lookup
+        self.bpm: float | None = None
+        self._playing = False
+        self._pulse_high = True
+        self._pulse_task: asyncio.Task[None] | None = None
         self._transport = transport
         self._artwork_transport = artwork_transport
         self.bridge_host: str | None = None
@@ -336,17 +346,62 @@ class HueService:
         if speaker is None:
             raise HueError("The selected speaker is no longer configured")
         playing = await speaker.tidal_now_playing()
+        self._playing = bool(
+            re.fullmatch(r"play|playing|started|buffering", str(playing.get("state", "")), re.IGNORECASE)
+        )
         artwork_url = playing.get("artwork_url")
         title = playing.get("title")
         if not title or not artwork_url:
             return False
-        key = f"{playing.get('source_internal_id') or title}|{artwork_url}"
+        track_id = str(playing.get("source_internal_id") or "")
+        key = f"{track_id or title}|{artwork_url}"
         if key == self._last_key and not force:
             return False
         await self.apply_palette(await self._palette_for(str(artwork_url)))
         self._last_key = key
         self.last_track = f"{title} — {playing.get('artist') or ''}".strip(" —")
+        self.bpm = None
+        if self._bpm_lookup and track_id:
+            self.bpm = await self._bpm_lookup(track_id)
         return True
+
+    @staticmethod
+    def pulse_period(bpm: float, target_count: int) -> float:
+        """Seconds between brightness swells, slowed so the bridge is never flooded."""
+        period = 60 / bpm
+        while period < 0.75 or target_count / period > MAX_PULSE_COMMANDS_PER_SECOND:
+            period *= 2
+        return period
+
+    async def pulse_once(self) -> float:
+        """Send one brightness swell; returns the seconds to wait before the next."""
+        sync = self.sync
+        if not (self.paired and sync.enabled and sync.pulse and self.bpm and self._playing):
+            return 1.0
+        period = self.pulse_period(self.bpm, len(sync.targets))
+        low = max(1.0, sync.brightness * (1 - sync.pulse_depth / 100))
+        brightness = float(sync.brightness) if self._pulse_high else low
+        self._pulse_high = not self._pulse_high
+        body = {
+            "dimming": {"brightness": brightness},
+            "dynamics": {"duration": int(period * 1000 * 0.9)},
+        }
+        await asyncio.gather(
+            *(self._bridge("PUT", f"/{t.type}/{t.id}", body) for t in sync.targets),
+            return_exceptions=True,
+        )
+        return period
+
+    async def run_pulse(self) -> None:
+        while True:
+            delay = 1.0
+            try:
+                delay = await self.pulse_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.debug("Hue pulse tick failed", exc_info=True)
+            await asyncio.sleep(delay)
 
     async def run(self) -> None:
         while True:
@@ -362,9 +417,11 @@ class HueService:
     def start(self) -> None:
         if self._task is None:
             self._task = asyncio.create_task(self.run())
+            self._pulse_task = asyncio.create_task(self.run_pulse())
 
     async def close(self) -> None:
-        if self._task is not None:
-            self._task.cancel()
-            await asyncio.gather(self._task, return_exceptions=True)
-            self._task = None
+        tasks = [task for task in (self._task, self._pulse_task) if task is not None]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        self._task = self._pulse_task = None

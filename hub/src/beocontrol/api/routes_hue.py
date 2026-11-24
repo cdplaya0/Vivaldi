@@ -33,6 +33,7 @@ def create_hue_routes(hue: HueService, token: str) -> APIRouter:
             "sync": hue.sync.model_dump(),
             "last_palette": hue.last_palette,
             "last_track": hue.last_track,
+            "bpm": hue.bpm,
             "last_error": hue.last_error,
         }
 

@@ -31,9 +31,14 @@ function renderHuePalette(status) {
   huePalette.innerHTML = (status.last_palette || []).map(color =>
     `<span class="hue-swatch" style="background:${escapeMarkup(color)}" title="${escapeMarkup(color)}"></span>`
   ).join("");
+  const tempo = status.last_track && status.sync.pulse
+    ? (status.bpm ? ` · ${Math.round(status.bpm)} BPM` : " · no tempo data, not pulsing")
+    : "";
   hueTrack.textContent = status.last_error
     ? `Some lights failed: ${status.last_error}`
-    : status.last_track || (status.sync.enabled ? "Waiting for a track with album art…" : "");
+    : status.last_track
+      ? `${status.last_track}${tempo}`
+      : (status.sync.enabled ? "Waiting for a track with album art…" : "");
 }
 
 function renderHueTargets(resources, selected) {
@@ -68,6 +73,7 @@ function renderHueScenes(scenes) {
 function updateHueSliderLabels() {
   document.querySelector("#hue-brightness-value").textContent = `${hueSync.elements.brightness.value}%`;
   document.querySelector("#hue-fade-value").textContent = `${hueSync.elements.fade.value} s`;
+  document.querySelector("#hue-depth-value").textContent = `${hueSync.elements.pulse_depth.value}%`;
 }
 
 async function loadHue({full = true} = {}) {
@@ -90,6 +96,8 @@ async function loadHue({full = true} = {}) {
       </option>`).join("");
     hueSync.elements.brightness.value = status.sync.brightness;
     hueSync.elements.fade.value = status.sync.transition_ms / 1000;
+    hueSync.elements.pulse.checked = status.sync.pulse;
+    hueSync.elements.pulse_depth.value = status.sync.pulse_depth;
     updateHueSliderLabels();
     renderHueTargets(resources, status.sync.targets);
     renderHueScenes(resources.scenes);
@@ -106,6 +114,8 @@ function hueSyncPayload() {
     speaker_id: form.speaker_id.value || null,
     brightness: Number(form.brightness.value),
     transition_ms: Math.round(Number(form.fade.value) * 1000),
+    pulse: form.pulse.checked,
+    pulse_depth: Number(form.pulse_depth.value),
     targets: [...hueTargets.querySelectorAll("input:checked")].map(input => {
       const [type, ...rest] = input.value.split(":");
       return {type, id: rest.join(":"), name: input.dataset.name};

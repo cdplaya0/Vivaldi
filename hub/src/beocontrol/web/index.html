@@ -340,6 +340,9 @@
                 <input name="brightness" type="range" min="1" max="100" step="1" value="80"></label>
               <label>Fade time <output id="hue-fade-value">2 s</output>
                 <input name="fade" type="range" min="0" max="10" step="0.5" value="2"></label>
+              <label class="hue-toggle"><input type="checkbox" name="pulse"> Pulse the lights to the song's tempo</label>
+              <label>Pulse depth <output id="hue-depth-value">40%</output>
+                <input name="pulse_depth" type="range" min="10" max="80" step="5" value="40"></label>
               <fieldset id="hue-targets"><legend>Rooms and lights to sync</legend></fieldset>
               <div class="hue-now">
                 <div id="hue-palette" class="hue-palette" aria-label="Current colors"></div>
@@ -364,7 +367,7 @@
   </footer>
   <script src="/static/app.js?v=scenes-2"></script>
   <script src="/static/scenes.js?v=1"></script>
-  <script src="/static/hue.js?v=2"></script>
+  <script src="/static/hue.js?v=3"></script>
   <script src="/static/tidal.js?v=41"></script>
 </body>
 </html>

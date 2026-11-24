@@ -174,3 +174,60 @@ async def test_routes_require_token_and_validate_sync(tmp_path: Path) -> None:
     assert status.json()["sync"]["targets"][0]["id"] == "l1"
     assert "app_key" not in status.text
     assert scene.status_code == 200
+
+
+def test_pulse_period_halves_tempo_to_stay_under_bridge_limits() -> None:
+    assert HueService.pulse_period(60, 1) == 1.0
+    assert HueService.pulse_period(120, 1) == 1.0
+    assert HueService.pulse_period(120, 8) == 2.0
+
+
+@pytest.mark.asyncio
+async def test_pulse_alternates_brightness_only_while_playing_with_tempo(tmp_path: Path) -> None:
+    puts: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        puts.append(json.loads(request.content))
+        return httpx.Response(200, json={"errors": []})
+
+    service = make_service(tmp_path, handler)
+    service.configure_sync(
+        SyncConfig(
+            enabled=True,
+            speaker_id="speaker-1",
+            brightness=80,
+            pulse=True,
+            pulse_depth=50,
+            targets=[SyncTarget(type="light", id="l1")],
+        )
+    )
+    assert await service.pulse_once() == 1.0 and not puts
+
+    service.bpm, service._playing = 60.0, True
+    assert await service.pulse_once() == 1.0
+    await service.pulse_once()
+
+    assert [body["dimming"]["brightness"] for body in puts] == [80.0, 40.0]
+    assert "color" not in puts[0] and puts[0]["dynamics"]["duration"] == 900
+
+
+@pytest.mark.asyncio
+async def test_bpm_lookup_uses_isrc_and_caches_including_misses(tmp_path: Path) -> None:
+    from beocontrol.bpm import BpmLookup
+
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        bpm = 0 if "MISS" in request.url.path else 110.25
+        return httpx.Response(200, json={"bpm": bpm})
+
+    async def isrc(track_id: str) -> str | None:
+        return "MISS" if track_id == "2" else "USX"
+
+    lookup = BpmLookup(isrc, tmp_path / "bpm.json", transport=httpx.MockTransport(handler))
+    assert await lookup("1") == 110.25
+    assert await lookup("2") is None
+    assert await lookup("1") == 110.25 and await lookup("2") is None
+    assert len(calls) == 2
+    assert await BpmLookup(isrc, tmp_path / "bpm.json")("1") == 110.25
