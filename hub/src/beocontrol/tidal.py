@@ -200,6 +200,44 @@ class TidalService:
         response.raise_for_status()
         return normalize_search_results(response.json(), limit)
 
+    async def search_collections(
+        self, query: str, kind: str, limit: int = 20
+    ) -> list[dict[str, object]]:
+        query = query.strip()
+        if not query:
+            return []
+        if len(query) > 200:
+            raise ValueError("Search query must be 200 characters or fewer")
+        include = {
+            "albums": "albums,albums.coverArt,albums.artists",
+            "playlists": "playlists,playlists.coverArt",
+        }[kind]
+        access_token = await self.access_token()
+        response = await self.http_client.get(
+            f"{TIDAL_API_URL}/searchResults",
+            params={
+                "countryCode": self.country_code,
+                "filter[query]": query,
+                "include": include,
+                "limit": limit,
+            },
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        response.raise_for_status()
+        return normalize_collection_results(response.json(), kind, limit)
+
+    async def collection_track_ids(self, kind: str, collection_id: str, limit: int = 100) -> list[str]:
+        payload = await self._account_request(
+            "GET",
+            f"/{kind}/{collection_id}/relationships/items",
+            params={"countryCode": self.country_code},
+        )
+        return [
+            str(item["id"])
+            for item in _records(payload.get("data"))
+            if item.get("type") == "tracks" and item.get("id")
+        ][:limit]
+
     async def track_details(self, track_id: str) -> dict[str, object]:
         payload = await self._account_request(
             "GET",
@@ -479,6 +517,62 @@ def normalize_track_details(payload: dict[str, object]) -> dict[str, object]:
             ],
         }
     return {"artists": artists, "album": album_info}
+
+
+def normalize_collection_results(
+    payload: object, kind: str, limit: int = 20
+) -> list[dict[str, object]]:
+    """Normalize album or playlist search results (kind is 'albums' or 'playlists')."""
+    if not isinstance(payload, dict):
+        raise TypeError("Tidal returned an invalid search response")
+    included = {
+        (str(item.get("type", "")), str(item.get("id", ""))): item
+        for item in _records(payload.get("included"))
+    }
+    ordered: list[dict[str, object]] = []
+    for result in _records(payload.get("data")):
+        relationships = result.get("relationships")
+        relationship = relationships.get(kind) if isinstance(relationships, dict) else None
+        for ref in _records(relationship.get("data") if isinstance(relationship, dict) else None):
+            item = included.get((kind, str(ref.get("id", ""))))
+            if item:
+                ordered.append(item)
+
+    results: list[dict[str, object]] = []
+    for item in ordered:
+        attributes = item.get("attributes")
+        item_id = str(item.get("id", ""))
+        if not item_id or not isinstance(attributes, dict):
+            continue
+        relationships = item.get("relationships")
+        if not isinstance(relationships, dict):
+            relationships = {}
+        cover = relationships.get("coverArt")
+        cover_refs = _records(cover.get("data") if isinstance(cover, dict) else None)
+        artwork = (
+            included.get((str(cover_refs[0].get("type", "artworks")), str(cover_refs[0].get("id", ""))))
+            if cover_refs
+            else None
+        )
+        artwork_attributes = artwork.get("attributes") if artwork else None
+        count = attributes.get("numberOfItems")
+        entry: dict[str, object] = {
+            "id": item_id,
+            "kind": kind,
+            "title": str(attributes.get("title") or attributes.get("name") or "Untitled"),
+            "track_count": count if isinstance(count, int) else None,
+            "artwork_url": _artwork_url(
+                attributes, artwork_attributes if isinstance(artwork_attributes, dict) else {}
+            ),
+        }
+        if kind == "albums":
+            entry["artist"] = _artist_names(attributes, included, relationships)
+        else:
+            entry["artist"] = str(attributes.get("description") or "")[:120]
+        results.append(entry)
+        if len(results) >= limit:
+            break
+    return results
 
 
 def normalize_search_results(payload: object, limit: int = 20) -> list[dict[str, object]]:

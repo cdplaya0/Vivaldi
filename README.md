@@ -76,7 +76,10 @@ BEO_TIDAL_COUNTRY_CODE=US
 Restart the hub, open it on the hub computer, and select **Connect Tidal**.
 Tidal access and refresh tokens are stored locally in the gitignored
 `data/tidal-auth.json`. The hub never asks for or stores your Tidal password.
-Search and select a track, then use the play controls and artwork panel. The
+Search and select a track, then use the play controls and artwork panel. Choose
+Albums or Playlists in the search drawer to find those too; Play starts the
+first track and queues the rest (up to 100 tracks), while Queue appends all of
+them. The
 speaker-side queue/play command support uses Mozart's Tidal source.
 Select an artist or album name in Now Playing or search results to view available
 Tidal information. Artist biographies are not available through this API.

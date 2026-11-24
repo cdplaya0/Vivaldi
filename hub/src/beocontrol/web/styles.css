@@ -1460,6 +1460,45 @@ body:has(.listen-screen) {
   margin-top: 16px;
 }
 
+.search-kinds {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.search-kinds label {
+  margin: 0;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.search-kinds input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.search-kinds span {
+  display: inline-block;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.search-kinds input:checked + span {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.search-kinds input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .track-result {
   grid-template-columns: 56px minmax(0, 1fr) auto;
   min-height: 80px;

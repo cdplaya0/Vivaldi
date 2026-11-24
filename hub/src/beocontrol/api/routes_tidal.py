@@ -129,16 +129,49 @@ def create_tidal_routes(
     async def search_tidal_tracks(
         q: Annotated[str, Query(min_length=1, max_length=200)],
         limit: Annotated[int, Query(ge=1, le=50)] = 20,
+        kind: Literal["tracks", "albums", "playlists"] = "tracks",
     ):
         try:
-            tracks = await tidal.search_tracks(q, limit)
+            if kind == "tracks":
+                return {"tracks": await tidal.search_tracks(q, limit)}
+            return {kind: await tidal.search_collections(q, kind, limit)}
         except PermissionError as exc:
             raise HTTPException(401, str(exc)) from exc
         except RuntimeError as exc:
             raise HTTPException(503, str(exc)) from exc
         except httpx.HTTPError as exc:
             raise HTTPException(502, f"Tidal search failed: {exc}") from exc
-        return {"tracks": tracks}
+
+    @router.post("/speakers/{speaker_id}/tidal/{kind}/{collection_id}/{mode}")
+    async def play_tidal_collection(
+        speaker_id: str,
+        kind: Literal["albums", "playlists"],
+        collection_id: Annotated[str, Path(pattern=r"^[A-Za-z0-9-]{1,64}$")],
+        mode: Literal["play", "queue"],
+        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
+    ):
+        require_token(x_beo_token)
+        speaker = speakers.get(speaker_id)
+        if speaker is None:
+            raise HTTPException(404, "Speaker not found")
+        try:
+            track_ids = await tidal.collection_track_ids(kind, collection_id)
+        except PermissionError as exc:
+            raise HTTPException(401, str(exc)) from exc
+        except (RuntimeError, httpx.HTTPError) as exc:
+            raise HTTPException(502, f"Could not load Tidal tracks: {exc}") from exc
+        if not track_ids:
+            raise HTTPException(404, "No playable tracks found")
+        try:
+            queued = track_ids
+            if mode == "play":
+                await speaker.play_tidal_track({"id": track_ids[0]})
+                queued = track_ids[1:]
+            for track_id in queued:
+                await speaker.enqueue_tidal_track(track_id)
+        except Exception as exc:
+            raise HTTPException(502, f"Could not start Tidal {kind[:-1]}: {exc}") from exc
+        return {"speaker_id": speaker_id, "tracks": len(track_ids), "mode": mode}
 
     @router.get("/tidal/tracks/{track_id}/details")
     async def get_track_details(track_id: Annotated[str, Path(pattern=r"^\d+$")]):

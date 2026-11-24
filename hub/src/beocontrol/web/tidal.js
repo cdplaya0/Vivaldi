@@ -1077,10 +1077,29 @@ searchForm.addEventListener("submit", async event => {
   event.preventDefault();
   const query = document.querySelector("#tidal-query").value.trim();
   if (!query) return;
+  const kind = new FormData(searchForm).get("kind") || "tracks";
   resultsElement.textContent = "Searching Tidal...";
   resultTracks.clear();
   try {
-    const result = await tidalApi(`/tidal/search?q=${encodeURIComponent(query)}`);
+    const result = await tidalApi(`/tidal/search?q=${encodeURIComponent(query)}&kind=${encodeURIComponent(kind)}`);
+    if (kind !== "tracks") {
+      const items = result[kind] || [];
+      resultsElement.innerHTML = items.map(item => `
+      <article class="card track-result">
+        ${item.artwork_url
+          ? `<img src="${escapeHtml(item.artwork_url)}" alt="" loading="lazy">`
+          : "<span class=\"track-art-placeholder\" aria-hidden=\"true\"></span>"}
+        <div>
+          <strong>${escapeHtml(item.title)}</strong>
+          <p>${escapeHtml(item.artist || "")}${item.artist && item.track_count ? " · " : ""}${item.track_count ? `${item.track_count} tracks` : ""}</p>
+        </div>
+        <div class="track-actions">
+          <button type="button" data-collection-kind="${escapeHtml(kind)}" data-collection-id="${escapeHtml(item.id)}" data-collection-mode="play" data-collection-title="${escapeHtml(item.title)}">Play</button>
+          <button type="button" data-collection-kind="${escapeHtml(kind)}" data-collection-id="${escapeHtml(item.id)}" data-collection-mode="queue" data-collection-title="${escapeHtml(item.title)}">Queue</button>
+        </div>
+      </article>`).join("") || `<p>No ${escapeHtml(kind)} found.</p>`;
+      return;
+    }
     const tracks = result.tracks || [];
     tracks.forEach(track => resultTracks.set(track.id, track));
     resultsElement.innerHTML = tracks.map(track => `
@@ -1314,6 +1333,38 @@ document.addEventListener("click", async event => {
       }
     } finally {
       playlistAddButton.disabled = false;
+    }
+    return;
+  }
+
+  const collectionButton = event.target.closest("[data-collection-id]");
+  if (collectionButton) {
+    const token = getHubToken();
+    const speaker = speakerSelect.value;
+    if (!speaker) {
+      tidalStatus.textContent = "Choose an online speaker first.";
+      return;
+    }
+    if (!token) {
+      tidalStatus.textContent = "Save the hub control token on System to play music.";
+      return;
+    }
+    const {collectionKind, collectionId, collectionMode, collectionTitle} = collectionButton.dataset;
+    collectionButton.disabled = true;
+    tidalStatus.textContent = `${collectionMode === "play" ? "Starting" : "Queueing"} ${collectionTitle}...`;
+    try {
+      const result = await tidalApi(
+        `/speakers/${encodeURIComponent(speaker)}/tidal/${collectionKind}/${encodeURIComponent(collectionId)}/${collectionMode}`,
+        {method: "POST", headers: {"X-BEO-TOKEN": token}}
+      );
+      tidalStatus.textContent = `${collectionMode === "play" ? "Playing" : "Queued"} ${collectionTitle} (${result.tracks} tracks)`;
+      if (collectionMode === "play") setTimeout(() => loadNowPlaying(), 1500);
+      if (queueDialog.open && speaker === speakerSelect.value) await loadQueue();
+    } catch (error) {
+      handleHubTokenError(error);
+      tidalStatus.textContent = `Could not ${collectionMode} ${collectionTitle}: ${error.message}`;
+    } finally {
+      collectionButton.disabled = false;
     }
     return;
   }

@@ -13,9 +13,50 @@ from beocontrol.speakers import QUEUE_READ_LIMIT, MozartSpeaker
 from beocontrol.tidal import (
     TIDAL_SCOPES,
     TidalService,
+    normalize_collection_results,
     normalize_search_results,
     normalize_track_details,
 )
+
+
+def test_normalize_collection_results_keeps_relevance_order_and_resolves_art() -> None:
+    payload = {
+        "data": [
+            {
+                "type": "searchResults",
+                "relationships": {
+                    "albums": {"data": [{"id": "2", "type": "albums"}, {"id": "1", "type": "albums"}]}
+                },
+            }
+        ],
+        "included": [
+            {
+                "id": "1",
+                "type": "albums",
+                "attributes": {"title": "First", "numberOfItems": 9},
+                "relationships": {
+                    "artists": {"data": [{"id": "a", "type": "artists"}]},
+                    "coverArt": {"data": [{"id": "c", "type": "artworks"}]},
+                },
+            },
+            {"id": "2", "type": "albums", "attributes": {"title": "Second"}},
+            {"id": "a", "type": "artists", "attributes": {"name": "Band"}},
+            {
+                "id": "c",
+                "type": "artworks",
+                "attributes": {
+                    "files": [{"href": "https://img/320.jpg", "meta": {"width": 320}}]
+                },
+            },
+        ],
+    }
+
+    albums = normalize_collection_results(payload, "albums")
+
+    assert [a["title"] for a in albums] == ["Second", "First"]
+    assert albums[1]["artist"] == "Band"
+    assert albums[1]["track_count"] == 9
+    assert albums[1]["artwork_url"] == "https://img/320.jpg"
 
 
 @pytest.mark.asyncio

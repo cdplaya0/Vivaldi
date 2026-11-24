@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vivaldi</title>
-  <link rel="stylesheet" href="/static/styles.css?v=scenes-17">
+  <link rel="stylesheet" href="/static/styles.css?v=scenes-18">
 </head>
 <body>
   <header class="site-header">
@@ -98,10 +98,15 @@
           <summary>Find music</summary>
           <div class="search-content">
             <form id="tidal-search-form">
-              <label for="tidal-query">FIND A TRACK</label>
+              <label for="tidal-query">FIND MUSIC</label>
               <div class="search-row">
-                <input id="tidal-query" name="q" type="search" maxlength="200" required placeholder="Track, artist, or album">
-                <button class="search-button" type="submit" aria-label="Search tracks">Search</button>
+                <input id="tidal-query" name="q" type="search" maxlength="200" required placeholder="Track, artist, album, or playlist">
+                <button class="search-button" type="submit" aria-label="Search Tidal">Search</button>
+              </div>
+              <div class="search-kinds" role="radiogroup" aria-label="Search type">
+                <label><input type="radio" name="kind" value="tracks" checked><span>Tracks</span></label>
+                <label><input type="radio" name="kind" value="albums"><span>Albums</span></label>
+                <label><input type="radio" name="kind" value="playlists"><span>Playlists</span></label>
               </div>
             </form>
             <div id="tidal-results" class="track-results" aria-live="polite"></div>
@@ -368,6 +373,6 @@
   <script src="/static/app.js?v=scenes-2"></script>
   <script src="/static/scenes.js?v=1"></script>
   <script src="/static/hue.js?v=3"></script>
-  <script src="/static/tidal.js?v=41"></script>
+  <script src="/static/tidal.js?v=42"></script>
 </body>
 </html>
