@@ -868,6 +868,7 @@ async function loadNowPlaying({refreshAlbum = true} = {}) {
       ? Math.round(state.duration_ms)
       : 0;
     currentPlaybackState = state.state || "unknown";
+    updatePlayPauseButtons();
     const trackKey = albumTrackKey(state.queue_id, state);
     if (refreshAlbum && document.body.dataset.view === "swipe-mode" &&
         (!albumViewLoaded || albumViewSpeakerId !== speaker || trackKey !== albumViewTrackKey)) {
@@ -1387,6 +1388,19 @@ document.addEventListener("click", async event => {
     playbackButton.disabled = false;
   }
 });
+
+const PLAY_ICON = "M8 5.5v13l11-6.5z";
+const PAUSE_ICON = "M7 5h3.6v14H7zM13.4 5H17v14h-3.4z";
+
+function updatePlayPauseButtons() {
+  const playing = /^(play|playing|started|buffering)$/i.test(currentPlaybackState);
+  document.querySelectorAll(".primary-control[data-playback]").forEach(button => {
+    button.dataset.playback = playing ? "pause" : "play";
+    button.setAttribute("aria-label", playing ? "Pause" : "Play");
+    button.title = playing ? "Pause" : "Play";
+    button.querySelector("path").setAttribute("d", playing ? PAUSE_ICON : PLAY_ICON);
+  });
+}
 
 async function sendPlaybackCommand(command) {
   const speaker = speakerSelect.value;

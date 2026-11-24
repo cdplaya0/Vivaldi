@@ -1130,6 +1130,14 @@ body:has(.listen-screen) {
   background: rgb(255 255 255 / 0.82);
 }
 
+.play-pause-icon {
+  display: block;
+  width: 30px;
+  height: 30px;
+  margin: auto;
+  fill: currentColor;
+}
+
 .repeat-control {
   margin-top: 12px;
 }
