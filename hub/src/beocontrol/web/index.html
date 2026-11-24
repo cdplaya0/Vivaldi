@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vivaldi</title>
-  <link rel="stylesheet" href="/static/styles.css?v=listen-volume-position-2">
+  <link rel="stylesheet" href="/static/styles.css?v=scenes-14">
 </head>
 <body>
   <header class="site-header">
@@ -29,6 +29,9 @@
         <button id="focus-mode-toggle" class="outline-button" type="button" aria-pressed="false">
           Focus mode
         </button>
+        <button id="swipe-mode-toggle" class="outline-button" type="button" data-view="swipe-mode">
+          Swipe mode
+        </button>
       </div>
       <div id="tidal-player" hidden>
         <button id="focus-mode-exit" class="outline-button" type="button">Exit focus</button>
@@ -47,16 +50,16 @@
             <div class="track-details">
               <p class="eyebrow">NOW PLAYING</p>
               <strong id="tidal-title">Nothing playing</strong>
-              <p id="tidal-artist"></p>
-              <p id="tidal-album"></p>
+              <p><button id="tidal-artist" class="music-info-link" type="button" data-info-type="artist" disabled></button></p>
+              <p><button id="tidal-album" class="music-info-link" type="button" data-info-type="album" disabled></button></p>
               <div class="current-track-actions" aria-label="Track library actions" hidden>
-                <button id="current-track-favorite" type="button" data-favorite-track="" aria-label="Add track to Tidal favorites" title="Add to favorites" aria-pressed="false">
-                  <span class="track-action-icon" aria-hidden="true">♡</span>
-                  <span class="track-action-label">Favorite</span>
-                </button>
                 <button id="current-track-playlist" type="button" data-playlist-track="" aria-label="Add track to a playlist" title="Add to playlist">
-                  <span class="track-action-icon" aria-hidden="true">+</span>
+                  <svg class="track-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
                   <span class="track-action-label">Add to playlist</span>
+                </button>
+                <button id="open-queue" type="button" aria-haspopup="dialog">
+                  <svg class="track-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+                  <span class="track-action-label">Up Next</span>
                 </button>
               </div>
               <div class="track-progress">
@@ -64,11 +67,25 @@
                 <div class="track-time"><span id="tidal-elapsed">0:00</span><span id="tidal-duration">0:00</span></div>
               </div>
               <div class="playback-controls" aria-label="Playback controls">
+                <button id="current-track-favorite" type="button" data-favorite-track="" aria-label="Add track to Tidal favorites" title="Add to favorites" aria-pressed="false" hidden>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 20.5s-8-4.9-8-11A4.5 4.5 0 0 1 12 6.8a4.5 4.5 0 0 1 8 2.7c0 6.1-8 11-8 11z"/>
+                  </svg>
+                  <span class="track-action-label">Favorite</span>
+                </button>
                 <button type="button" data-playback="previous" aria-label="Previous track" title="Previous track">⏮</button>
                 <button type="button" data-playback="pause" aria-label="Pause" title="Pause">Ⅱ</button>
                 <button type="button" data-playback="play" aria-label="Play" title="Play" class="primary-control">▶</button>
                 <button type="button" data-playback="stop" aria-label="Stop" title="Stop">■</button>
                 <button type="button" data-playback="next" aria-label="Next track" title="Next track">⏭</button>
+                <button id="repeat-song" type="button" aria-label="Repeat song" title="Repeat song" aria-pressed="false" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3M11 10l1-1v6"/>
+                  </svg>
+                </button>
+              </div>
+              <div class="repeat-control">
+                <span id="repeat-status" role="status"></span>
               </div>
             </div>
           </div>
@@ -90,6 +107,20 @@
             <div id="tidal-results" class="track-results" aria-live="polite"></div>
           </div>
         </details>
+        <dialog id="queue-dialog" aria-labelledby="queue-title">
+          <div class="queue-content">
+            <div class="queue-heading">
+              <h2 id="queue-title">Up Next</h2>
+              <button id="queue-close" class="outline-button" type="button">Close</button>
+            </div>
+            <div class="queue-options" aria-label="Queue settings">
+              <button id="queue-shuffle" type="button" aria-pressed="false" disabled>Shuffle</button>
+              <button id="queue-repeat-all" type="button" aria-pressed="false" disabled>Repeat all</button>
+            </div>
+            <p id="queue-status" role="status"></p>
+            <ol id="queue-list"></ol>
+          </div>
+        </dialog>
         <dialog id="playlist-dialog" aria-labelledby="playlist-dialog-title">
           <div class="playlist-dialog-content">
             <h2 id="playlist-dialog-title">Add to playlist</h2>
@@ -112,7 +143,101 @@
             </details>
           </div>
         </dialog>
+        <dialog id="music-info-dialog" aria-labelledby="music-info-title">
+          <div class="music-info-content">
+            <h2 id="music-info-title"></h2>
+            <div id="music-info-body" aria-live="polite"></div>
+            <div class="music-info-actions">
+              <button id="music-info-close" class="outline-button" type="button">Close</button>
+            </div>
+          </div>
+        </dialog>
       </div>
+    </section>
+    <section id="swipe-mode-page" class="app-page album-view-page" data-page="swipe-mode" hidden>
+      <div class="listen-backdrop" aria-hidden="true">
+        <img id="album-view-background" alt="">
+      </div>
+      <div class="album-view-heading">
+        <div>
+          <p class="eyebrow">LISTEN</p>
+          <h1>Swipe mode</h1>
+          <p id="album-view-speaker"></p>
+        </div>
+        <button class="outline-button" type="button" data-view="listen">Back to player</button>
+      </div>
+      <p id="album-view-status" role="status">Loading the speaker queue...</p>
+      <p class="swipe-hint">Swipe left for next, right for previous.</p>
+      <div class="album-view-grid" aria-label="Tracks in the speaker queue">
+        <article class="album-view-track album-view-neighbor album-view-far" data-album-slot="far-previous" aria-hidden="true">
+          <p class="album-view-label">Previous</p>
+          <div class="album-view-art">
+            <img alt="" draggable="false" hidden>
+            <span aria-hidden="true">♪</span>
+          </div>
+          <h2></h2>
+          <p class="album-view-artist"></p>
+          <p class="album-view-album"></p>
+        </article>
+        <article class="album-view-track album-view-neighbor" data-album-slot="previous">
+          <p class="album-view-label">Previous</p>
+          <div class="album-view-art">
+            <img alt="" draggable="false" hidden>
+            <span aria-hidden="true">♪</span>
+          </div>
+          <h2>No previous track</h2>
+          <p class="album-view-artist"></p>
+          <p class="album-view-album"></p>
+        </article>
+        <article class="album-view-track album-view-current" data-album-slot="current">
+          <p class="album-view-label">Now playing</p>
+          <div class="album-view-art">
+            <img alt="" draggable="false" hidden>
+            <span aria-hidden="true">♪</span>
+          </div>
+          <h2>Nothing playing</h2>
+          <p class="album-view-artist"></p>
+          <p class="album-view-album"></p>
+        </article>
+        <article class="album-view-track album-view-neighbor" data-album-slot="next">
+          <p class="album-view-label">Next</p>
+          <div class="album-view-art">
+            <img alt="" draggable="false" hidden>
+            <span aria-hidden="true">♪</span>
+          </div>
+          <h2>No next track</h2>
+          <p class="album-view-artist"></p>
+          <p class="album-view-album"></p>
+        </article>
+        <article class="album-view-track album-view-neighbor album-view-far" data-album-slot="far-next" aria-hidden="true">
+          <p class="album-view-label">Next</p>
+          <div class="album-view-art">
+            <img alt="" draggable="false" hidden>
+            <span aria-hidden="true">♪</span>
+          </div>
+          <h2></h2>
+          <p class="album-view-artist"></p>
+          <p class="album-view-album"></p>
+        </article>
+      </div>
+      <div class="playback-controls album-playback-controls" aria-label="Playback controls">
+        <button id="swipe-favorite" type="button" data-favorite-track="" aria-label="Add track to Tidal favorites" title="Add to favorites" aria-pressed="false" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20.5s-8-4.9-8-11A4.5 4.5 0 0 1 12 6.8a4.5 4.5 0 0 1 8 2.7c0 6.1-8 11-8 11z"/>
+          </svg>
+        </button>
+        <button type="button" data-playback="previous" aria-label="Previous track" title="Previous track">⏮</button>
+        <button type="button" data-playback="pause" aria-label="Pause" title="Pause">Ⅱ</button>
+        <button type="button" data-playback="play" aria-label="Play" title="Play" class="primary-control">▶</button>
+        <button type="button" data-playback="stop" aria-label="Stop" title="Stop">■</button>
+        <button type="button" data-playback="next" aria-label="Next track" title="Next track">⏭</button>
+        <button id="swipe-repeat" type="button" aria-label="Repeat song" title="Repeat song" aria-pressed="false" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3M11 10l1-1v6"/>
+          </svg>
+        </button>
+      </div>
+      <p id="album-playback-status" role="status"></p>
     </section>
     <section id="system-page" class="app-page" data-page="system" hidden>
       <div class="system-page-content">
@@ -160,6 +285,31 @@
             <p>Set the room up for the moment.</p>
           </div>
           <p id="scenes-status" class="page-status" role="status"></p>
+          <div class="scene-toolbar">
+            <button type="button" class="outline-button" id="scene-new">New scene</button>
+            <button type="button" class="outline-button" id="scene-capture-toggle">Capture speaker</button>
+          </div>
+          <form id="scene-capture" class="scene-form" hidden>
+            <h2>Capture current settings</h2>
+            <p>Save the current volume and source from one online speaker as a new scene.</p>
+            <label>Scene name <input name="name" maxlength="100" required></label>
+            <label>Speaker <select name="speaker_id" required></select></label>
+            <div class="scene-toolbar">
+              <button type="submit" class="outline-button">Capture</button>
+              <button type="button" class="outline-button" id="scene-capture-cancel">Cancel</button>
+            </div>
+          </form>
+          <form id="scene-editor" class="scene-form" hidden>
+            <h2 id="scene-editor-title">New scene</h2>
+            <label>Scene name <input name="name" maxlength="100" required></label>
+            <p>Leave volume or source blank to leave that setting unchanged.</p>
+            <div id="scene-actions"></div>
+            <div class="scene-toolbar">
+              <button type="button" class="outline-button" id="scene-add-action">Add speaker</button>
+              <button type="submit" class="outline-button">Save scene</button>
+              <button type="button" class="outline-button" id="scene-editor-cancel">Cancel</button>
+            </div>
+          </form>
           <div id="scenes" class="scene-list"></div>
         </section>
       </div>
@@ -169,7 +319,8 @@
     <span class="wordmark">Vivaldi</span>
     <span>Independent local audio control</span>
   </footer>
-  <script src="/static/app.js?v=speaker-rename-3"></script>
-  <script src="/static/tidal.js?v=22"></script>
+  <script src="/static/app.js?v=scenes-1"></script>
+  <script src="/static/scenes.js?v=1"></script>
+  <script src="/static/tidal.js?v=40"></script>
 </body>
 </html>

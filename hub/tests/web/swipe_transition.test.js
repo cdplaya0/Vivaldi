@@ -1,0 +1,242 @@
+"use strict";
+// Mocked-DOM/fetch test: no network or speaker traffic. Run: node --test hub/tests/web/
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+
+const source = fs.readFileSync(
+  path.join(__dirname, "..", "..", "src", "beocontrol", "web", "tidal.js"), "utf8");
+
+const RECTS = {
+  "far-previous": {left: -320, width: 280},
+  previous: {left: 0, width: 280},
+  current: {left: 320, width: 360},
+  next: {left: 720, width: 280},
+  "far-next": {left: 1040, width: 280},
+};
+
+function createHarness() {
+  const elements = new Map();
+  const makeElement = (id, rect) => {
+    const listeners = {};
+    const style = {};
+    const classes = new Set();
+    return {
+      id, listeners, dataset: {}, style: {
+        props: style,
+        setProperty(name, value) { style[name] = value; },
+        removeProperty(name) { delete style[name]; },
+      },
+      classes,
+      classList: {
+        add: name => classes.add(name), remove: name => classes.delete(name),
+        toggle() {}, contains: name => classes.has(name),
+      },
+      textContent: "", value: "", hidden: false, disabled: false,
+      selectedOptions: [{textContent: "Kitchen"}],
+      addEventListener(name, fn) { (listeners[name] ||= []).push(fn); },
+      setPointerCapture() {}, setAttribute() {}, removeAttribute() {},
+      getAttribute: () => null, focus() {}, closest: () => null,
+      getBoundingClientRect: () => ({top: 0, height: 360, ...(rect || {left: 0, width: 0})}),
+      querySelector(selector) { return query(this.id, selector); },
+      querySelectorAll: () => [],
+    };
+  };
+  const slots = [];
+  const query = (scope, selector) => {
+    const slot = /data-album-slot="([\w-]+)"/.exec(selector)?.[1];
+    if (slot && scope === "page") {
+      // Slots keep their identity when the carousel rotates them between roles.
+      if (!slots.length) {
+        for (const role of Object.keys(RECTS)) {
+          const el = makeElement(`slot-${role}`);
+          el.dataset.albumSlot = role;
+          el.getBoundingClientRect = () => ({top: 0, height: 360, ...RECTS[el.dataset.albumSlot]});
+          slots.push(el);
+        }
+      }
+      return slots.find(el => el.dataset.albumSlot === slot);
+    }
+    const key = `${scope}|${selector}`;
+    if (!elements.has(key)) elements.set(key, makeElement(key));
+    return elements.get(key);
+  };
+  const body = makeElement("body");
+  body.dataset.view = "swipe-mode";
+  const page = makeElement("page");
+  const document = {
+    body, addEventListener() {}, querySelectorAll: () => [],
+    querySelector: selector => selector === "#swipe-mode-page" ? page : query("doc", selector),
+  };
+  const grid = query("page", ".album-view-grid");
+  grid.append = () => {};
+  const title = slot => query("page", `[data-album-slot="${slot}"]`).querySelector("h2");
+  document.querySelector("#tidal-speaker").value = "spk";
+
+  const timers = [];
+  const windowListeners = {};
+  const calls = [];
+  const pending = [];
+  const harness = {calls, pending, timers, grid, title, failCommand: false, commandDone: false, staleReads: 0};
+  const track = name => ({title: name});
+  const fetch = async (url, options = {}) => {
+    const method = options.method || "GET";
+    calls.push(`${method} ${url}`);
+    if (url === "/tidal/status") return {ok: true, json: async () => ({configured: false})};
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    pending.push({url, release});
+    await gate;
+    const failing = harness.failCommand && method === "POST";
+    if (method === "POST" && !failing) harness.commandDone = true;
+    const stale = harness.commandDone && harness.staleReads > 0 && url.endsWith("/queue/context");
+    if (stale) harness.staleReads -= 1;
+    const [prev, cur, next] = harness.commandDone && !stale ? ["B", "C", "D"] : ["A", "B", "C"];
+    return {
+      ok: !failing, status: failing ? 500 : 200, text: async () => "boom",
+      json: async () => url.endsWith("/queue/context")
+        ? {queue_id: "q", previous: track(prev), current: track(cur), next: track(next),
+           position_known: true}
+        : {title: cur},
+    };
+  };
+  const window = {
+    addEventListener(name, fn) { (windowListeners[name] ||= []).push(fn); },
+    location: {hash: ""}, clearTimeout() {},
+    setInterval: () => 0, setTimeout: fn => timers.push(fn),
+  };
+  const context = vm.createContext({
+    document, window, fetch, console,
+    sessionStorage: {getItem: () => "token", removeItem() {}},
+  });
+  vm.runInContext(source, context);
+  harness.viewChanged = () => windowListeners["view-changed"].forEach(fn => fn());
+  harness.settle = async () => {
+    for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+  };
+  harness.release = async suffix => {
+    for (const item of pending.filter(entry => entry.url.endsWith(suffix))) {
+      pending.splice(pending.indexOf(item), 1);
+      item.release();
+    }
+    await harness.settle();
+  };
+  harness.slots = slots;
+  harness.swipe = async (dx, {dragTo = dx} = {}) => {
+    grid.listeners.pointerdown[0](
+      {isPrimary: true, pointerId: 1, clientX: 200, clientY: 0, pointerType: "touch"});
+    grid.listeners.pointermove[0]({pointerId: 1, clientX: 200 + dragTo, clientY: 0});
+    const done = grid.listeners.pointerup[0]({pointerId: 1, clientX: 200 + dx, clientY: 0});
+    await harness.settle();
+    return done;
+  };
+  return harness;
+}
+
+// Horizontal offset of the card currently in the center role.
+function shift(h) {
+  const transform = h.slots.find(el => el.dataset.albumSlot === "current").style.props.transform;
+  return Number(/translateX\((-?[\d.]+)px\)/.exec(transform)[1]);
+}
+
+async function loaded(h) {
+  h.viewChanged();
+  await h.settle();
+  await h.release("/queue/context");
+  await h.release("/tidal");
+  assert.equal(h.title("current").textContent, "B");
+}
+
+test("next swipe tracks the pointer, slides one slot, shifts optimistically, then renders real data", async () => {
+  const h = createHarness();
+  await loaded(h);
+  const style = h.grid.style.props;
+  h.grid.listeners.pointerdown[0](
+    {isPrimary: true, pointerId: 1, clientX: 200, clientY: 0, pointerType: "touch"});
+  h.grid.listeners.pointermove[0]({pointerId: 1, clientX: 100, clientY: 0});
+  assert.ok(Math.abs(shift(h) + 100) < 0.01);
+  assert.ok(h.grid.classes.has("is-dragging"));
+  h.grid.listeners.pointerup[0]({pointerId: 1, clientX: 100, clientY: 0});
+  await h.settle();
+
+  // Slide of exactly one card slot (center to center) runs while the command is in flight.
+  assert.equal(shift(h), -342);
+  assert.ok(h.grid.classes.has("is-sliding"));
+  assert.deepEqual(h.calls.filter(call => call.startsWith("POST")),
+    ["POST /speakers/spk/playback/next"]);
+  await h.swipe(-100); // ignored while a command is in flight
+  assert.equal(h.calls.filter(call => call.includes("/playback/next")).length, 1);
+
+  await h.release("/playback/next");
+  await h.release("/queue/context");
+  await h.release("/tidal");
+  assert.equal(h.title("current").textContent, "B"); // real data waits for the slide
+
+  h.timers.at(-1)();
+  await h.settle();
+  assert.equal(h.calls.filter(call => call.endsWith("/playback/queue/context")).length, 2);
+  assert.equal(h.grid.classes.size, 0);
+  assert.equal(shift(h), 0);
+  assert.equal(h.title("current").textContent, "C");
+  assert.equal(h.title("previous").textContent, "B");
+  assert.equal(h.title("next").textContent, "D");
+});
+
+test("optimistic shift places current in previous and a placeholder in next", async () => {
+  const h = createHarness();
+  await loaded(h);
+  const done = h.swipe(-100);
+  await h.settle();
+  h.timers.at(-1)();
+  assert.equal(h.title("previous").textContent, "B");
+  assert.equal(h.title("current").textContent, "C");
+  assert.equal(h.title("next").textContent, "Loading...");
+  await h.release("/playback/next");
+  await h.release("/queue/context");
+  await h.release("/tidal");
+  await done;
+  assert.equal(h.title("next").textContent, "D");
+});
+
+test("a stale refresh right after a swipe keeps the optimistic cards until the speaker catches up", async () => {
+  const h = createHarness();
+  await loaded(h);
+  h.staleReads = 1;
+  const done = h.swipe(-100);
+  await h.settle();
+  h.timers.at(-1)(); // slide ends, optimistic shift
+  await h.release("/playback/next");
+  await h.release("/queue/context"); // speaker still reports the old track
+  await h.release("/tidal");
+  assert.equal(h.title("current").textContent, "C");
+  assert.equal(h.title("previous").textContent, "B");
+  h.timers.at(-1)(); // retry delay elapses
+  await h.settle();
+  await h.release("/queue/context"); // now reports the new track
+  await h.release("/tidal");
+  await done;
+  assert.equal(h.title("current").textContent, "C");
+  assert.equal(h.title("next").textContent, "D");
+});
+
+test("failed command rolls back to the original cards and shows the error", async () => {
+  const h = createHarness();
+  await loaded(h);
+  h.failCommand = true;
+  const done = h.swipe(100);
+  await h.settle();
+  assert.equal(shift(h), 342);
+  await h.release("/playback/previous");
+  h.timers.at(-1)(); // slide ends, optimistic shift
+  await h.settle();
+  h.timers.at(-1)(); // rollback animation ends
+  await done;
+  assert.equal(h.title("previous").textContent, "A");
+  assert.equal(h.title("current").textContent, "B");
+  assert.equal(h.title("next").textContent, "C");
+  assert.equal(h.grid.classes.size, 0);
+  assert.equal(shift(h), 0);
+  assert.equal(h.calls.filter(call => call.endsWith("/queue/context")).length, 1);
+});

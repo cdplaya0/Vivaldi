@@ -47,3 +47,32 @@ async def test_apply_runs_actions_and_reports_offline() -> None:
     assert speaker.volume == 35
     assert speaker.source == "tidal"
     assert [result.status for result in results] == ["ok", "offline"]
+
+
+@pytest.mark.asyncio
+async def test_apply_reports_error_and_continues_to_next_speaker() -> None:
+    class FailingSpeaker(FakeSpeaker):
+        async def set_volume(self, volume: int) -> None:
+            raise RuntimeError("volume failed")
+
+    now = datetime.now(UTC)
+    speaker = FakeSpeaker()
+    scene = Scene(
+        id="test",
+        name="Test",
+        created_at=now,
+        updated_at=now,
+        actions=[
+            SceneAction(speaker_id="broken", volume=10),
+            SceneAction(speaker_id="working", volume=20),
+        ],
+    )
+    speakers = {"broken": FailingSpeaker(), "working": speaker}
+
+    results = await apply_scene(scene, speakers.get)
+
+    assert [(result.speaker_id, result.status, result.message) for result in results] == [
+        ("broken", "error", "volume failed"),
+        ("working", "ok", None),
+    ]
+    assert speaker.volume == 20

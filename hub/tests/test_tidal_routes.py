@@ -1,13 +1,307 @@
 from pathlib import Path
+from uuid import UUID
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from mozart_api.models import PlaybackContentMetadata, PlayQueueSettings
 
 from beocontrol.api import routes_tidal
 from beocontrol.api.routes_tidal import create_tidal_routes
-from beocontrol.speakers import MozartSpeaker, SpeakerManager
+from beocontrol.speakers import MozartSpeaker, SpeakerManager, SpeakerQueueItem
 from beocontrol.tidal import TidalService
+
+
+@pytest.mark.asyncio
+async def test_album_view_uses_queue_ids_for_adjacent_tracks(tmp_path: Path) -> None:
+    ids = [
+        "00000000-0000-0000-0000-000000000001",
+        "00000000-0000-0000-0000-000000000002",
+        "00000000-0000-0000-0000-000000000003",
+    ]
+
+    class FakeTidal(TidalService):
+        async def tracks_by_ids(self, track_ids: list[str]) -> dict[str, dict[str, object]]:
+            return {
+                track_id: {"title": f"Track {track_id}", "artist": "Artist", "album": "Album"}
+                for track_id in track_ids
+            }
+
+    class FakeSpeaker(MozartSpeaker):
+        def __init__(self) -> None:
+            super().__init__("speaker-1", "127.0.0.1")
+            self.current = UUID(ids[1])
+            self.fail = False
+            self.repeat = "none"
+            self.foreign_next = False
+            self.meta_source = "7"
+
+        async def get_queue_snapshot(            self,
+        ) -> tuple[list[SpeakerQueueItem], PlaybackContentMetadata | None, bool]:
+            if self.fail:
+                raise RuntimeError("queue unavailable")
+            items = [
+                SpeakerQueueItem(queueId=ids[0], source="tidal", sourceInternalId="7"),
+                SpeakerQueueItem(queueId=ids[1], source="tidal", sourceInternalId="7"),
+                SpeakerQueueItem(
+                    queueId=ids[2],
+                    source="radio" if self.foreign_next else "tidal",
+                    sourceInternalId="7" if self.foreign_next else "9",
+                ),
+            ]
+            metadata = PlaybackContentMetadata(
+                queueId=self.current, title="Playing", artistName="Current artist",
+                albumName="Current album", sourceInternalId=self.meta_source,
+            )
+            return items, metadata, False
+
+        async def get_queue_settings(self) -> PlayQueueSettings:
+            return PlayQueueSettings(repeat=self.repeat, shuffle=True)
+
+    class FakeSpeakerManager(SpeakerManager):
+        def __init__(self, speaker: FakeSpeaker) -> None:
+            self.speaker = speaker
+
+        def get(self, speaker_id: str) -> MozartSpeaker | None:
+            return self.speaker if speaker_id == "speaker-1" else None
+
+    tidal = FakeTidal("", "US", tmp_path / "auth.json")
+    speaker = FakeSpeaker()
+    app = FastAPI()
+    app.include_router(create_tidal_routes(tidal, FakeSpeakerManager(speaker), "token"))
+    path = "/speakers/speaker-1/playback/queue/context"
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        context = (await client.get(path)).json()
+        assert context["queue_id"] == ids[1]
+        assert context["position_known"] is True
+        assert context["previous"]["title"] == "Track 7"
+        assert context["current"]["title"] == "Playing"
+        assert context["current"]["artist"] == "Current artist"
+        assert context["current"]["album"] == "Current album"
+        assert context["current"]["source_internal_id"] == "7"
+        assert context["next"]["title"] == "Track 9"
+        assert context["shuffle"] is True
+
+        speaker.foreign_next = True
+        mixed = (await client.get(path)).json()
+        assert mixed["next"]["title"] == "Track details unavailable"
+        assert mixed["next"]["artist"] == "radio"
+        speaker.foreign_next = False
+
+        speaker.current = UUID(ids[0])
+        first = (await client.get(path)).json()
+        assert first["previous"] is None
+        assert first["next"]["title"] == "Track 7"
+
+        speaker.current = UUID(ids[2])
+        speaker.repeat = "all"
+        wrapped = (await client.get(path)).json()
+        assert wrapped["previous"]["title"] == "Track 7"
+        assert wrapped["next"]["title"] == "Track 7"
+        assert wrapped["before_previous"]["title"] == "Track 7"
+        assert wrapped["after_next"]["title"] == "Track 7"
+        assert context["before_previous"] is None and context["after_next"] is None
+
+        speaker.current = UUID("00000000-0000-0000-0000-000000000099")
+        unknown = (await client.get(path)).json()
+        assert unknown["position_known"] is False
+        assert unknown["current"]["title"] == "Playing"
+        assert unknown["previous"] is None and unknown["next"] is None
+
+        speaker.meta_source = "9"
+        by_track = (await client.get(path)).json()
+        assert by_track["position_known"] is True
+        assert by_track["previous"]["title"] == "Track 7"
+        assert by_track["next"]["title"] == "Track 7"
+        speaker.meta_source = "7"
+        speaker.fail = True
+        failure = await client.get(path)
+        assert failure.status_code == 502
+        assert "queue unavailable" in failure.json()["detail"]
+        assert (await client.get("/speakers/missing/playback/queue/context")).status_code == 404
+    await tidal.close()
+
+
+@pytest.mark.asyncio
+async def test_speaker_queue_routes_and_current_position(tmp_path: Path) -> None:
+    class FakeTidal(TidalService):
+        async def tracks_by_ids(self, track_ids: list[str]) -> dict[str, dict[str, object]]:
+            return {track_id: {"id": track_id, "title": f"Track {track_id}"} for track_id in track_ids}
+
+    class FakeSpeaker(MozartSpeaker):
+        def __init__(self) -> None:
+            super().__init__("speaker-1", "127.0.0.1")
+            self.current: str | None = "current"
+            self.added: list[str] = []
+            self.settings = PlayQueueSettings(repeat="track", shuffle=False)
+            self.extra = 0
+            self.fail = False
+
+        async def get_play_queue(self) -> tuple[list[SpeakerQueueItem], str | None, bool]:
+            if self.fail:
+                raise RuntimeError("queue unavailable")
+            items = [
+                SpeakerQueueItem(queueId="past", source="tidal", sourceInternalId="1"),
+                SpeakerQueueItem(queueId="current", source="tidal", sourceInternalId="1"),
+                SpeakerQueueItem(queueId="next", source="tidal", sourceInternalId="1"),
+                SpeakerQueueItem(queueId="other", source="radio", sourceInternalId="1"),
+            ]
+            items.extend(
+                SpeakerQueueItem(queueId=str(index), source="tidal", sourceInternalId="1")
+                for index in range(self.extra)
+            )
+            return items, self.current, False
+
+        async def get_queue_settings(self) -> PlayQueueSettings:
+            return self.settings
+
+        async def set_queue_settings(
+            self, *, repeat: str | None = None, shuffle: bool | None = None
+        ) -> PlayQueueSettings:
+            if repeat is not None:
+                self.settings.repeat = repeat
+            if shuffle is not None:
+                self.settings.shuffle = shuffle
+            return self.settings
+
+        async def enqueue_tidal_track(self, track_id: str) -> None:
+            self.added.append(track_id)
+
+    class FakeSpeakerManager(SpeakerManager):
+        def __init__(self, speaker: FakeSpeaker) -> None:
+            self.speaker = speaker
+
+        def get(self, speaker_id: str) -> MozartSpeaker | None:
+            return self.speaker if speaker_id == "speaker-1" else None
+
+    tidal = FakeTidal("", "US", tmp_path / "auth.json")
+    speaker = FakeSpeaker()
+    app = FastAPI()
+    app.include_router(create_tidal_routes(tidal, FakeSpeakerManager(speaker), "token"))
+    path = "/speakers/speaker-1/playback/queue"
+    headers = {"X-BEO-TOKEN": "token"}
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get(path)
+        assert response.status_code == 200
+        queue = response.json()
+        assert queue["current_found"] is True
+        assert [item["queue_id"] for item in queue["items"]] == ["next", "other"]
+        assert queue["items"][0]["track"]["title"] == "Track 1"
+        assert queue["items"][1]["track"] is None
+        assert queue["repeat"] == "track"
+        assert queue["shuffle"] is False
+        speaker.current = None
+        unknown = (await client.get(path)).json()
+        assert unknown["current_found"] is False
+        assert len(unknown["items"]) == 4
+        speaker.current = "current"
+        speaker.extra = 51
+        limited = (await client.get(path)).json()
+        assert len(limited["items"]) == 50
+        assert limited["truncated"] is True
+        speaker.fail = True
+        failure = await client.get(path)
+        assert failure.status_code == 502
+        assert "queue unavailable" in failure.json()["detail"]
+        speaker.fail = False
+        assert (await client.get("/speakers/missing/playback/queue")).status_code == 404
+        assert (await client.post(path + "/tracks", json={"id": "123"})).status_code == 401
+        assert (await client.post(path + "/tracks", headers=headers, json={"id": "bad"})).status_code == 422
+        assert (await client.post(path + "/tracks", headers=headers, json={"id": "123"})).status_code == 200
+        assert speaker.added == ["123"]
+        assert (await client.put(path + "/settings", json={"shuffle": True})).status_code == 401
+        assert (await client.put(path + "/settings", headers=headers, json={})).status_code == 422
+        assert (await client.put(path + "/settings", headers=headers, json={"shuffle": "true"})).status_code == 422
+        result = await client.put(path + "/settings", headers=headers, json={"shuffle": True})
+        assert result.json()["shuffle"] is True
+        assert result.json()["repeat"] == "track"
+        result = await client.put(path + "/settings", headers=headers, json={"repeat": "all"})
+        assert result.json()["repeat"] == "all"
+        assert result.json()["shuffle"] is True
+    await tidal.close()
+
+
+@pytest.mark.asyncio
+async def test_repeat_routes_authenticate_validate_and_report_failures(tmp_path: Path) -> None:
+    class FakeSpeaker(MozartSpeaker):
+        def __init__(self) -> None:
+            super().__init__("speaker-1", "127.0.0.1")
+            self.mode = "all"
+            self.fail = False
+
+        async def get_repeat_mode(self) -> str:
+            if self.fail:
+                raise RuntimeError("unavailable")
+            return self.mode
+
+        async def set_repeat_one(self, enabled: bool) -> str:
+            if self.fail:
+                raise RuntimeError("unavailable")
+            self.mode = "track" if enabled else "none"
+            return self.mode
+
+    class FakeSpeakerManager(SpeakerManager):
+        def __init__(self, speaker: FakeSpeaker) -> None:
+            self.speaker = speaker
+
+        def get(self, speaker_id: str) -> MozartSpeaker | None:
+            return self.speaker if speaker_id == "speaker-1" else None
+
+    tidal = TidalService("", "US", tmp_path / "auth.json")
+    speaker = FakeSpeaker()
+    app = FastAPI()
+    app.include_router(create_tidal_routes(tidal, FakeSpeakerManager(speaker), "token"))
+    path = "/speakers/speaker-1/playback/repeat"
+    headers = {"X-BEO-TOKEN": "token"}
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        assert (await client.get(path)).json()["repeat"] == "all"
+        assert (await client.put(path, json={"enabled": True})).status_code == 401
+        assert speaker.mode == "all"
+        assert (await client.put(path, headers=headers, json={"enabled": "true"})).status_code == 422
+        assert (await client.put(path, headers=headers, json={"enabled": True})).json()["repeat"] == "track"
+        assert (await client.put(path, headers=headers, json={"enabled": False})).json()["repeat"] == "none"
+        assert (await client.get("/speakers/missing/playback/repeat")).status_code == 404
+        speaker.fail = True
+        assert (await client.get(path)).status_code == 502
+        failure = await client.put(path, headers=headers, json={"enabled": True})
+        assert failure.status_code == 502
+        assert "unavailable" in failure.json()["detail"]
+    await tidal.close()
+
+
+@pytest.mark.asyncio
+async def test_track_details_route_validates_id_and_handles_tidal_errors(tmp_path: Path) -> None:
+    class FakeTidal(TidalService):
+        async def track_details(self, track_id: str) -> dict[str, object]:
+            if track_id == "43":
+                raise TypeError("Invalid response")
+            return {"artists": [{"name": "Artist"}], "album": None}
+
+    tidal = FakeTidal("client-id", "US", tmp_path / "auth.json")
+    app = FastAPI()
+    app.include_router(create_tidal_routes(tidal, SpeakerManager(()), "token"))
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        success = await client.get("/tidal/tracks/42/details")
+        invalid = await client.get("/tidal/tracks/invalid/details")
+        failure = await client.get("/tidal/tracks/43/details")
+
+    assert success.json() == {"artists": [{"name": "Artist"}], "album": None}
+    assert invalid.status_code == 422
+    assert failure.status_code == 502
+    await tidal.close()
 
 
 @pytest.mark.asyncio

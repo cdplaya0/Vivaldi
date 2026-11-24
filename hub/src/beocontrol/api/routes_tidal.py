@@ -7,9 +7,9 @@ from typing import Annotated, Literal
 import httpx
 from fastapi import APIRouter, Header, HTTPException, Path, Query
 from fastapi.responses import HTMLResponse, RedirectResponse
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, StrictBool, model_validator
 
-from ..speakers import SpeakerManager
+from ..speakers import SpeakerManager, SpeakerQueueItem, playback_artwork_url
 from ..tidal import TidalService
 
 
@@ -24,6 +24,25 @@ class TidalTrackSelection(BaseModel):
 
 class SeekRequest(BaseModel):
     position_ms: int = Field(ge=0)
+
+
+class RepeatRequest(BaseModel):
+    enabled: StrictBool
+
+
+class QueueSettingsRequest(BaseModel):
+    repeat: Literal["none", "all", "track"] | None = None
+    shuffle: StrictBool | None = None
+
+    @model_validator(mode="after")
+    def require_setting(self) -> QueueSettingsRequest:
+        if self.repeat is None and self.shuffle is None:
+            raise ValueError("Provide a repeat or shuffle setting")
+        return self
+
+
+class QueueTrackRequest(BaseModel):
+    id: str = Field(pattern=r"^\d+$")
 
 
 class PlaylistRequest(BaseModel):
@@ -121,6 +140,17 @@ def create_tidal_routes(
             raise HTTPException(502, f"Tidal search failed: {exc}") from exc
         return {"tracks": tracks}
 
+    @router.get("/tidal/tracks/{track_id}/details")
+    async def get_track_details(track_id: Annotated[str, Path(pattern=r"^\d+$")]):
+        try:
+            return await tidal.track_details(track_id)
+        except PermissionError as exc:
+            raise HTTPException(401, str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        except (TypeError, ValueError, httpx.HTTPError) as exc:
+            raise HTTPException(502, f"Could not load Tidal track details: {exc}") from exc
+
     @router.get("/tidal/playlists")
     async def get_tidal_playlists():
         return {"playlists": await account_action(tidal.list_playlists())}
@@ -173,6 +203,212 @@ def create_tidal_routes(
             return await speaker.tidal_now_playing()
         except Exception as exc:
             raise HTTPException(502, f"Could not read speaker playback state: {exc}") from exc
+
+    @router.get("/speakers/{speaker_id}/playback/queue/context")
+    async def get_queue_context(speaker_id: str):
+        speaker = speakers.get(speaker_id)
+        if speaker is None:
+            raise HTTPException(404, "Speaker not found")
+        try:
+            (items, metadata, truncated), settings = await asyncio.gather(
+                speaker.get_queue_snapshot(), speaker.get_queue_settings()
+            )
+        except Exception as exc:
+            raise HTTPException(502, f"Could not read speaker queue: {exc}") from exc
+        current_id = str(metadata.queue_id) if metadata and metadata.queue_id else None
+        index = next(
+            (position for position, item in enumerate(items) if item.queue_id == current_id),
+            None,
+        )
+        if index is None and metadata and metadata.source_internal_id:
+            # The speaker sometimes omits the queue id; fall back to an unambiguous track match.
+            matches = [
+                position
+                for position, item in enumerate(items)
+                if item.source_internal_id == str(metadata.source_internal_id)
+            ]
+            if len(matches) == 1:
+                index = matches[0]
+        previous = items[index - 1] if index is not None and index > 0 else None
+        next_item = items[index + 1] if index is not None and index + 1 < len(items) else None
+        if index is not None and settings.repeat == "all" and not truncated and items:
+            previous = previous or items[-1]
+            next_item = next_item or items[0]
+        wraps = settings.repeat == "all" and not truncated and bool(items)
+
+        def far_item(offset: int) -> SpeakerQueueItem | None:
+            if index is None:
+                return None
+            position = index + offset
+            if 0 <= position < len(items):
+                return items[position]
+            if wraps and position % len(items) != index:
+                return items[position % len(items)]
+            return None
+
+        before_previous = far_item(-2) if previous is not None else None
+        after_next = far_item(2) if next_item is not None else None
+        neighbors = [
+            item for item in (before_previous, previous, next_item, after_next) if item is not None
+        ]
+        track_ids = [
+            item.source_internal_id
+            for item in neighbors
+            if item.source.lower() == "tidal"
+            and item.source_internal_id is not None
+            and item.source_internal_id.isdigit()
+        ]
+        try:
+            tracks = await tidal.tracks_by_ids(track_ids)
+        except Exception as exc:
+            raise HTTPException(502, f"Could not load neighboring track details: {exc}") from exc
+
+        def neighbor_track(item: SpeakerQueueItem | None) -> dict[str, object] | None:
+            if item is None:
+                return None
+            track = (
+                tracks.get(item.source_internal_id or "")
+                if item.source.lower() == "tidal"
+                else None
+            )
+            return track or {
+                "title": "Track details unavailable",
+                "artist": item.source,
+                "album": "",
+                "artwork_url": None,
+            }
+
+        current = None
+        if metadata and metadata.title:
+            current = {
+                "title": metadata.title,
+                "artist": metadata.artist_name,
+                "album": metadata.album_name,
+                "source_internal_id": metadata.source_internal_id,
+                "artwork_url": playback_artwork_url(metadata),
+            }
+        return {
+            "speaker_id": speaker_id,
+            "previous": neighbor_track(previous),
+            "before_previous": neighbor_track(before_previous),
+            "current": current,
+            "next": neighbor_track(next_item),
+            "after_next": neighbor_track(after_next),
+            "queue_id": current_id,
+            "position_known": index is not None,
+            "truncated": truncated,
+            "shuffle": settings.shuffle,
+            "repeat": settings.repeat,
+        }
+
+    @router.get("/speakers/{speaker_id}/playback/queue")
+    async def get_queue(speaker_id: str):
+        speaker = speakers.get(speaker_id)
+        if speaker is None:
+            raise HTTPException(404, "Speaker not found")
+        try:
+            (items, current_id, truncated), settings = await asyncio.gather(
+                speaker.get_play_queue(), speaker.get_queue_settings()
+            )
+        except Exception as exc:
+            raise HTTPException(502, f"Could not read speaker queue: {exc}") from exc
+        current_index = next(
+            (index for index, item in enumerate(items) if item.queue_id == current_id),
+            None,
+        )
+        upcoming = items[current_index + 1 :] if current_index is not None else items
+        shown = upcoming[:50]
+        track_ids = [
+            item.source_internal_id
+            for item in shown
+            if item.source.lower() == "tidal"
+            and item.source_internal_id is not None
+            and item.source_internal_id.isdigit()
+        ]
+        try:
+            tracks = await tidal.tracks_by_ids(track_ids)
+        except Exception as exc:
+            raise HTTPException(502, f"Could not load queue track details: {exc}") from exc
+        return {
+            "speaker_id": speaker_id,
+            "current_found": current_index is not None,
+            "truncated": truncated or len(upcoming) > len(shown),
+            "items": [
+                {
+                    "queue_id": item.queue_id,
+                    "source": item.source,
+                    "source_internal_id": item.source_internal_id,
+                    "track": (
+                        tracks.get(item.source_internal_id or "")
+                        if item.source.lower() == "tidal"
+                        else None
+                    ),
+                }
+                for item in shown
+            ],
+            "repeat": settings.repeat,
+            "shuffle": settings.shuffle,
+        }
+
+    @router.put("/speakers/{speaker_id}/playback/queue/settings")
+    async def update_queue_settings(
+        speaker_id: str,
+        request: QueueSettingsRequest,
+        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
+    ):
+        require_token(x_beo_token)
+        speaker = speakers.get(speaker_id)
+        if speaker is None:
+            raise HTTPException(404, "Speaker not found")
+        try:
+            settings = await speaker.set_queue_settings(
+                repeat=request.repeat, shuffle=request.shuffle
+            )
+        except Exception as exc:
+            raise HTTPException(502, f"Could not change queue settings: {exc}") from exc
+        return {"speaker_id": speaker_id, "repeat": settings.repeat, "shuffle": settings.shuffle}
+
+    @router.post("/speakers/{speaker_id}/playback/queue/tracks")
+    async def enqueue_track(
+        speaker_id: str,
+        track: QueueTrackRequest,
+        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
+    ):
+        require_token(x_beo_token)
+        speaker = speakers.get(speaker_id)
+        if speaker is None:
+            raise HTTPException(404, "Speaker not found")
+        try:
+            await speaker.enqueue_tidal_track(track.id)
+        except Exception as exc:
+            raise HTTPException(502, f"Could not add track to speaker queue: {exc}") from exc
+        return {"speaker_id": speaker_id, "track_id": track.id, "status": "queued"}
+
+    @router.get("/speakers/{speaker_id}/playback/repeat")
+    async def get_repeat(speaker_id: str):
+        speaker = speakers.get(speaker_id)
+        if speaker is None:
+            raise HTTPException(404, "Speaker not found")
+        try:
+            return {"speaker_id": speaker_id, "repeat": await speaker.get_repeat_mode()}
+        except Exception as exc:
+            raise HTTPException(502, f"Could not read repeat setting: {exc}") from exc
+
+    @router.put("/speakers/{speaker_id}/playback/repeat")
+    async def set_repeat(
+        speaker_id: str,
+        request: RepeatRequest,
+        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
+    ):
+        require_token(x_beo_token)
+        speaker = speakers.get(speaker_id)
+        if speaker is None:
+            raise HTTPException(404, "Speaker not found")
+        try:
+            mode = await speaker.set_repeat_one(request.enabled)
+        except Exception as exc:
+            raise HTTPException(502, f"Could not change repeat setting: {exc}") from exc
+        return {"speaker_id": speaker_id, "repeat": mode}
 
     @router.post("/speakers/{speaker_id}/playback/seek")
     async def seek_playback(

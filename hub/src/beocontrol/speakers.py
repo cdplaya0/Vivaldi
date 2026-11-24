@@ -6,16 +6,47 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+import httpx
 from mozart_api import MozartClient
 from mozart_api.models import (
     Bass,
+    PlaybackContentMetadata,
     PlayQueueItem,
     PlayQueueItemType,
+    PlayQueueSettings,
     Treble,
     VolumeLevel,
 )
+from pydantic import BaseModel, Field
 
 STATUS_REQUEST_TIMEOUT_SECONDS = 5.0
+QUEUE_READ_LIMIT = 1000
+
+
+class SpeakerQueueItem(BaseModel):
+    queue_id: str = Field(alias="queueId")
+    source: str
+    source_internal_id: str | None = Field(default=None, alias="sourceInternalId")
+
+
+class SpeakerQueueResponse(BaseModel):
+    items: list[SpeakerQueueItem]
+
+
+def playback_artwork_url(metadata: PlaybackContentMetadata | None) -> str | None:
+    art = metadata.art if metadata else None
+    for size in ("large", "medium", "small"):
+        url = next(
+            (
+                item.url
+                for item in (art or [])
+                if item.size == size and item.url and item.url.startswith("https://")
+            ),
+            None,
+        )
+        if url:
+            return url
+    return None
 
 
 @dataclass
@@ -34,6 +65,7 @@ class MozartSpeaker:
         self.host = host
         self.display_name = display_name
         self.client = MozartClient(host)
+        self._queue_settings_lock = asyncio.Lock()
         self.status = SpeakerStatus(
             speaker_id=speaker_id,
             host=host,
@@ -77,6 +109,82 @@ class MozartSpeaker:
     async def seek_to_position(self, position_ms: int) -> None:
         await self.client.seek_to_position(position_ms)
 
+    async def get_repeat_mode(self) -> str:
+        settings = await self.client.get_settings_queue(
+            _request_timeout=STATUS_REQUEST_TIMEOUT_SECONDS
+        )
+        if settings.repeat not in ("none", "all", "track"):
+            raise ValueError("Speaker did not report a supported repeat mode")
+        return settings.repeat
+
+    async def get_queue_settings(self) -> PlayQueueSettings:
+        settings = await self.client.get_settings_queue(
+            _request_timeout=STATUS_REQUEST_TIMEOUT_SECONDS
+        )
+        if settings.repeat not in ("none", "all", "track"):
+            raise ValueError("Speaker did not report a supported repeat mode")
+        return settings
+
+    async def set_queue_settings(
+        self, *, repeat: str | None = None, shuffle: bool | None = None
+    ) -> PlayQueueSettings:
+        async with self._queue_settings_lock:
+            settings = await self.get_queue_settings()
+            if repeat is not None:
+                settings.repeat = repeat
+            if shuffle is not None:
+                if settings.shuffle is None:
+                    raise ValueError("Speaker did not report a shuffle setting")
+                settings.shuffle = shuffle
+            await self.client.set_settings_queue(
+                settings, _request_timeout=STATUS_REQUEST_TIMEOUT_SECONDS
+            )
+            updated = await self.get_queue_settings()
+            if repeat is not None and updated.repeat != repeat:
+                raise RuntimeError("Speaker did not apply the requested repeat mode")
+            if shuffle is not None and updated.shuffle != shuffle:
+                raise RuntimeError("Speaker did not apply the requested shuffle setting")
+            return updated
+
+    async def set_repeat_one(self, enabled: bool) -> str:
+        mode = "track" if enabled else "none"
+        await self.set_queue_settings(repeat=mode)
+        return mode
+
+    async def get_queue_snapshot(
+        self,
+    ) -> tuple[list[SpeakerQueueItem], PlaybackContentMetadata | None, bool]:
+        async with httpx.AsyncClient(
+            timeout=STATUS_REQUEST_TIMEOUT_SECONDS, trust_env=False
+        ) as client:
+            response, product = await asyncio.gather(
+                client.get(
+                    f"http://{self.host}/api/v1/playback/queue",
+                    params={"count": QUEUE_READ_LIMIT},
+                ),
+                self.client.get_product_state(
+                    _request_timeout=STATUS_REQUEST_TIMEOUT_SECONDS
+                ),
+            )
+        response.raise_for_status()
+        queue = SpeakerQueueResponse.model_validate(response.json())
+        playback = product.playback
+        metadata = playback.metadata if playback else None
+        return queue.items[:QUEUE_READ_LIMIT], metadata, len(queue.items) >= QUEUE_READ_LIMIT
+
+    async def get_play_queue(self) -> tuple[list[SpeakerQueueItem], str | None, bool]:
+        items, metadata, truncated = await self.get_queue_snapshot()
+        current_id = str(metadata.queue_id) if metadata and metadata.queue_id else None
+        return items, current_id, truncated
+
+    async def enqueue_tidal_track(self, track_id: str) -> None:
+        item = PlayQueueItem(
+            provider=PlayQueueItemType(value="tidal"),
+            type="track",
+            uri=track_id,
+        )
+        await self.client.add_to_queue(item, _request_timeout=STATUS_REQUEST_TIMEOUT_SECONDS)
+
     async def play_tidal_track(self, track: dict[str, object]) -> None:
         track_id = str(track["id"])
         item = PlayQueueItem(
@@ -93,21 +201,7 @@ class MozartSpeaker:
         playback = product.playback
         metadata = playback.metadata if playback else None
         progress = playback.progress if playback else None
-        art = metadata.art if metadata else None
-        artwork_url = None
-        for size in ("large", "medium", "small"):
-            artwork_url = next(
-                (
-                    item.url
-                    for item in (art or [])
-                    if item.size == size
-                    and item.url
-                    and item.url.startswith("https://")
-                ),
-                None,
-            )
-            if artwork_url:
-                break
+        artwork_url = playback_artwork_url(metadata)
         volume = await self.client.get_current_volume()
         level = getattr(volume, "level", None)
         return {
@@ -119,6 +213,7 @@ class MozartSpeaker:
             "artist": metadata.artist_name if metadata else None,
             "album": metadata.album_name if metadata else None,
             "source_internal_id": metadata.source_internal_id if metadata else None,
+            "queue_id": str(metadata.queue_id) if metadata and metadata.queue_id else None,
             "artwork_url": artwork_url,
             "position_ms": (
                 progress.progress * 1000

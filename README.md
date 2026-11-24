@@ -78,6 +78,19 @@ Tidal access and refresh tokens are stored locally in the gitignored
 `data/tidal-auth.json`. The hub never asks for or stores your Tidal password.
 Search and select a track, then use the play controls and artwork panel. The
 speaker-side queue/play command support uses Mozart's Tidal source.
+Select an artist or album name in Now Playing or search results to view available
+Tidal information. Artist biographies are not available through this API.
+**Repeat song** uses the selected speaker's native queue setting and remains
+active without this page open. Enabling it replaces repeat-all; turning it off
+sets repeat to none. Other queue settings are preserved.
+**Up Next** shows the selected speaker's queue, with shuffle and repeat-all
+controls. Search results can be added to that queue; Next and Previous follow
+the speaker's queue rather than the browser's search results. The list shows
+up to 50 entries and reports when it is incomplete. Individual queue removal
+and reordering are not currently available.
+**Swipe mode** shows the current track and neighboring queue entries with artwork.
+Swipe left to play the next track or right to play the previous track. Shuffle
+and repeat can change the actual playback order.
 
 To save tracks to your Tidal collection or create and add tracks to playlists,
 reconnect Tidal when prompted so the account can grant collection and playlist

@@ -2,13 +2,142 @@ import json
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
+from mozart_api.models import PlayQueueSettings
 
-from beocontrol.speakers import MozartSpeaker
-from beocontrol.tidal import TIDAL_SCOPES, TidalService, normalize_search_results
+from beocontrol.speakers import QUEUE_READ_LIMIT, MozartSpeaker
+from beocontrol.tidal import (
+    TIDAL_SCOPES,
+    TidalService,
+    normalize_search_results,
+    normalize_track_details,
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("enabled", "expected"), [(True, "track"), (False, "none")])
+async def test_repeat_one_preserves_queue_settings(enabled: bool, expected: str) -> None:
+    speaker = MozartSpeaker("speaker-1", "127.0.0.1")
+    initial = PlayQueueSettings(consume=True, gapless=True, repeat="all", shuffle=True)
+    verified = initial.model_copy(update={"repeat": expected})
+    speaker.client.get_settings_queue = AsyncMock(side_effect=[initial, verified])
+    speaker.client.set_settings_queue = AsyncMock()
+
+    assert await speaker.set_repeat_one(enabled) == expected
+
+    sent = speaker.client.set_settings_queue.await_args.args[0]
+    assert sent.to_dict() == {
+        "consume": True, "gapless": True, "repeat": expected, "shuffle": True
+    }
+
+
+@pytest.mark.asyncio
+async def test_repeat_one_rejects_missing_or_unapplied_mode() -> None:
+    speaker = MozartSpeaker("speaker-1", "127.0.0.1")
+    speaker.client.get_settings_queue = AsyncMock(
+        return_value=PlayQueueSettings(repeat=None)
+    )
+    speaker.client.set_settings_queue = AsyncMock()
+    with pytest.raises(ValueError, match="supported repeat mode"):
+        await speaker.set_repeat_one(True)
+    speaker.client.set_settings_queue.assert_not_awaited()
+
+    speaker.client.get_settings_queue = AsyncMock(
+        side_effect=[PlayQueueSettings(repeat="none"), PlayQueueSettings(repeat="none")]
+    )
+    with pytest.raises(RuntimeError, match="did not apply"):
+        await speaker.set_repeat_one(True)
+
+
+@pytest.mark.asyncio
+async def test_queue_read_uses_current_queue_id_and_reports_truncation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["count"] == str(QUEUE_READ_LIMIT)
+        return httpx.Response(
+            200,
+            json={
+                "items": [
+                    {"queueId": str(index), "source": "tidal", "sourceInternalId": "123"}
+                    for index in range(QUEUE_READ_LIMIT)
+                ]
+            },
+        )
+
+    client_class = httpx.AsyncClient
+    monkeypatch.setattr(
+        "beocontrol.speakers.httpx.AsyncClient",
+        lambda **kwargs: client_class(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    speaker = MozartSpeaker("speaker-1", "127.0.0.1")
+    speaker.client.get_product_state = AsyncMock(
+        return_value=SimpleNamespace(
+            playback=SimpleNamespace(metadata=SimpleNamespace(queue_id="current"))
+        )
+    )
+
+    items, current_id, truncated = await speaker.get_play_queue()
+
+    assert len(items) == QUEUE_READ_LIMIT
+    assert items[0].source_internal_id == "123"
+    assert current_id == "current"
+    assert truncated is True
+
+
+@pytest.mark.asyncio
+async def test_queue_add_does_not_start_track_and_shuffle_preserves_other_settings() -> None:
+    speaker = MozartSpeaker("speaker-1", "127.0.0.1")
+    speaker.client.add_to_queue = AsyncMock()
+    await speaker.enqueue_tidal_track("123")
+    item = speaker.client.add_to_queue.await_args.args[0]
+    assert item.uri == "123"
+    assert item.start_now_from_position is None
+
+    settings = PlayQueueSettings(consume=True, gapless=True, repeat="track", shuffle=False)
+    speaker.client.get_settings_queue = AsyncMock(
+        side_effect=[settings, settings.model_copy(update={"shuffle": True})]
+    )
+    speaker.client.set_settings_queue = AsyncMock()
+    updated = await speaker.set_queue_settings(shuffle=True)
+    assert updated.shuffle is True
+    assert speaker.client.set_settings_queue.await_args.args[0].to_dict() == {
+        "consume": True, "gapless": True, "repeat": "track", "shuffle": True
+    }
+
+
+@pytest.mark.asyncio
+async def test_queue_metadata_batches_and_deduplicates_ids(tmp_path: Path) -> None:
+    requests: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        ids = request.url.params["filter[id]"].split(",")
+        return httpx.Response(
+            200,
+            json={"data": [
+                {"type": "tracks", "id": track_id, "attributes": {"title": track_id}}
+                for track_id in ids
+            ]},
+        )
+
+    token_file = tmp_path / "auth.json"
+    token_file.write_text(
+        json.dumps({"access_token": "access", "expires_at": time.time() + 3600}),
+        encoding="utf-8",
+    )
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    service = TidalService("client-id", "US", token_file, client)
+    tracks = await service.tracks_by_ids([str(i) for i in range(21)] + ["0"])
+    assert len(requests) == 2
+    assert len(requests[0].url.params["filter[id]"].split(",")) == 20
+    assert len(tracks) == 21
+    assert tracks["0"]["title"] == "0"
+    await client.aclose()
 
 
 def test_normalize_search_results_resolves_artist_album_and_art() -> None:
@@ -104,6 +233,104 @@ def test_normalize_search_results_resolves_tidal_cover_art_relationship() -> Non
     tracks = normalize_search_results(payload)
 
     assert tracks[0]["artwork_url"] == "https://images.example/cover-320.jpg"
+
+
+def test_normalize_track_details_resolves_artists_and_album_items() -> None:
+    payload = {
+        "data": {
+            "id": "42",
+            "type": "tracks",
+            "attributes": {"title": "Current track"},
+            "relationships": {
+                "artists": {"data": [{"id": "7", "type": "artists"}]},
+                "albums": {"data": [{"id": "9", "type": "albums"}]},
+            },
+        },
+        "included": [
+            {
+                "id": "7",
+                "type": "artists",
+                "attributes": {
+                    "name": "Artist",
+                    "numberOfFollowers": 123,
+                    "externalLinks": [
+                        {
+                            "href": "https://tidal.com/browse/artist/7",
+                            "meta": {"type": "TIDAL_SHARING"},
+                        }
+                    ],
+                },
+            },
+            {
+                "id": "9",
+                "type": "albums",
+                "attributes": {
+                    "title": "Album",
+                    "releaseDate": "2020-01-02",
+                    "albumType": "ALBUM",
+                    "numberOfItems": 3,
+                },
+                "relationships": {
+                    "coverArt": {"data": [{"id": "cover", "type": "artworks"}]},
+                    "items": {
+                        "data": [
+                            {"id": "42", "type": "tracks"},
+                            {"id": "43", "type": "tracks"},
+                            {"id": "44", "type": "tracks"},
+                        ]
+                    },
+                },
+            },
+            {
+                "id": "cover",
+                "type": "artworks",
+                "attributes": {
+                    "files": [{"href": "https://images.example/cover.jpg"}],
+                },
+            },
+            {"id": "43", "type": "tracks", "attributes": {"title": "Next track"}},
+        ],
+    }
+
+    details = normalize_track_details(payload)
+
+    assert details["artists"] == [
+        {"name": "Artist", "followers": 123, "url": "https://tidal.com/browse/artist/7"}
+    ]
+    assert details["album"] == {
+        "title": "Album",
+        "release_date": "2020-01-02",
+        "album_type": "ALBUM",
+        "track_count": 3,
+        "artwork_url": "https://images.example/cover.jpg",
+        "url": None,
+        "tracks": [{"title": "Current track"}, {"title": "Next track"}],
+    }
+    assert normalize_track_details({"data": {"type": "tracks", "id": "1"}}) == {
+        "artists": [],
+        "album": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_track_details_requests_album_and_artist_resources(tmp_path: Path) -> None:
+    requests: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"data": {"id": "42", "type": "tracks"}})
+
+    token_file = tmp_path / "auth.json"
+    token_file.write_text(
+        json.dumps({"access_token": "access", "expires_at": time.time() + 3600}),
+        encoding="utf-8",
+    )
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    service = TidalService("client-id", "US", token_file, client)
+    assert await service.track_details("42") == {"artists": [], "album": None}
+    assert requests[0].url.path == "/v2/tracks/42"
+    assert requests[0].url.params["include"] == "artists,albums,albums.coverArt,albums.items"
+    await client.aclose()
 
 
 @pytest.mark.asyncio
@@ -307,6 +534,7 @@ async def test_tidal_now_playing_includes_source_internal_id() -> None:
                         artist_name="Artist",
                         album_name="Album",
                         source_internal_id="42",
+                        queue_id="queue-42",
                         total_duration=180000,
                     ),
                     progress=SimpleNamespace(progress=1),
@@ -324,6 +552,7 @@ async def test_tidal_now_playing_includes_source_internal_id() -> None:
     state = await speaker.tidal_now_playing()
 
     assert state["source_internal_id"] == "42"
+    assert state["queue_id"] == "queue-42"
     assert state["state"] == "started"
     assert state["position_ms"] == 1000
 

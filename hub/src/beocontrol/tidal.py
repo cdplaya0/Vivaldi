@@ -200,6 +200,35 @@ class TidalService:
         response.raise_for_status()
         return normalize_search_results(response.json(), limit)
 
+    async def track_details(self, track_id: str) -> dict[str, object]:
+        payload = await self._account_request(
+            "GET",
+            f"/tracks/{track_id}",
+            params={
+                "countryCode": self.country_code,
+                "include": "artists,albums,albums.coverArt,albums.items",
+            },
+        )
+        return normalize_track_details(payload)
+
+    async def tracks_by_ids(self, track_ids: list[str]) -> dict[str, dict[str, object]]:
+        unique_ids = list(dict.fromkeys(track_ids))
+        tracks: dict[str, dict[str, object]] = {}
+        for offset in range(0, len(unique_ids), 20):
+            batch = unique_ids[offset : offset + 20]
+            payload = await self._account_request(
+                "GET",
+                "/tracks",
+                params={
+                    "countryCode": self.country_code,
+                    "filter[id]": ",".join(batch),
+                    "include": "artists,albums,albums.coverArt",
+                },
+            )
+            for track in normalize_search_results(payload, len(batch)):
+                tracks[str(track["id"])] = track
+        return tracks
+
     async def _account_request(
         self,
         method: str,
@@ -369,6 +398,78 @@ def _artwork_url(*attributes: dict[str, object]) -> str | None:
     if sufficiently_large:
         return min(sufficiently_large, key=lambda candidate: candidate[0])[1]
     return max(sized_candidates, key=lambda candidate: candidate[0])[1]
+
+
+def normalize_track_details(payload: dict[str, object]) -> dict[str, object]:
+    track = payload.get("data")
+    if not isinstance(track, dict):
+        raise TypeError("Tidal returned an invalid track response")
+    resources = {
+        (str(item.get("type", "")), str(item.get("id", ""))): item
+        for item in [track, *_records(payload.get("included"))]
+    }
+
+    def related(resource: dict[str, object], name: str) -> list[dict[str, object]]:
+        relationships = resource.get("relationships")
+        relationship = relationships.get(name) if isinstance(relationships, dict) else None
+        data = relationship.get("data") if isinstance(relationship, dict) else None
+        return [
+            item
+            for ref in _records(data)
+            if (item := resources.get((str(ref.get("type", "")), str(ref.get("id", "")))))
+        ]
+
+    def attributes(resource: dict[str, object]) -> dict[str, object]:
+        value = resource.get("attributes")
+        return value if isinstance(value, dict) else {}
+
+    def tidal_link(attrs: dict[str, object]) -> str | None:
+        for link in _records(attrs.get("externalLinks")):
+            meta = link.get("meta")
+            href = link.get("href")
+            if (
+                isinstance(meta, dict)
+                and meta.get("type") == "TIDAL_SHARING"
+                and isinstance(href, str)
+                and href.startswith("https://tidal.com/")
+            ):
+                return href
+        return None
+
+    artists = []
+    for artist in related(track, "artists"):
+        attrs = attributes(artist)
+        name = attrs.get("name")
+        if isinstance(name, str) and name:
+            followers = attrs.get("numberOfFollowers")
+            artists.append(
+                {
+                    "name": name,
+                    "followers": followers if isinstance(followers, int) else None,
+                    "url": tidal_link(attrs),
+                }
+            )
+
+    albums = related(track, "albums")
+    album_info: dict[str, object] | None = None
+    if albums:
+        album = albums[0]
+        attrs = attributes(album)
+        covers = related(album, "coverArt")
+        album_info = {
+            "title": attrs.get("title"),
+            "release_date": attrs.get("releaseDate"),
+            "album_type": attrs.get("albumType"),
+            "track_count": attrs.get("numberOfItems"),
+            "artwork_url": _artwork_url(*(attributes(cover) for cover in covers)),
+            "url": tidal_link(attrs),
+            "tracks": [
+                {"title": attributes(item).get("title")}
+                for item in related(album, "items")
+                if isinstance(attributes(item).get("title"), str)
+            ],
+        }
+    return {"artists": artists, "album": album_info}
 
 
 def normalize_search_results(payload: object, limit: int = 20) -> list[dict[str, object]]:

@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -62,18 +63,29 @@ def create_scene_routes(store: SceneStore, manager: SpeakerManager, token: str) 
         x_beo_token: Annotated[str | None, Header()] = None,
     ):
         require_token(x_beo_token)
+        name = name.strip()
+        if not name or len(name) > 100:
+            raise HTTPException(422, "Scene name must contain 1 to 100 characters")
+        scene_id = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        if not scene_id:
+            raise HTTPException(422, "Scene name must contain a letter or number")
+        if store.get(scene_id):
+            raise HTTPException(409, "Scene already exists")
         speaker = manager.get(speaker_id)
         if speaker is None:
             raise HTTPException(404, "Speaker not found")
-        await speaker.refresh()
+        status = await speaker.refresh()
+        if not status.online:
+            raise HTTPException(503, "Speaker is offline")
+        if status.volume is None and status.source is None:
+            raise HTTPException(422, "Speaker has no available settings to capture")
         now = datetime.now(UTC)
-        scene_id = name.lower().strip().replace(" ", "-")
         scene = Scene(
             id=scene_id,
             name=name,
             created_at=now,
             updated_at=now,
-            actions=[{"speaker_id": speaker_id, "volume": speaker.status.volume, "source": speaker.status.source}],
+            actions=[{"speaker_id": speaker_id, "volume": status.volume, "source": status.source}],
         )
         return store.save(scene)
 

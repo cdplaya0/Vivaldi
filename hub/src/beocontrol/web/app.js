@@ -26,6 +26,7 @@ function currentView() {
     return "system";
   }
   if (hash === "scenes" || hash === "scenes-section") return "scenes";
+  if (hash === "swipe-mode" || hash === "album-view") return "swipe-mode";
   return "listen";
 }
 
@@ -34,9 +35,13 @@ function showView(view) {
   document.body.dataset.view = activeView;
   for (const page of pages) page.hidden = page.dataset.page !== activeView;
   for (const link of viewLinks) {
-    if (link.dataset.view === activeView) link.setAttribute("aria-current", "page");
+    if (link.dataset.view === activeView ||
+        (activeView === "swipe-mode" && link.closest("nav") && link.dataset.view === "listen")) {
+      link.setAttribute("aria-current", "page");
+    }
     else link.removeAttribute("aria-current");
   }
+  window.dispatchEvent(new Event("view-changed"));
 }
 
 viewLinks.forEach(link => {
@@ -102,21 +107,6 @@ async function loadSpeakers() {
   }
 }
 
-async function loadScenes() {
-  try {
-    const scenes = await api("/scenes");
-    document.querySelector("#scenes").innerHTML = scenes.map(scene => `
-      <article class="card">
-        <div class="card-row">
-          <strong>${escapeMarkup(scene.name)}</strong>
-          <button type="button" data-apply="${escapeMarkup(scene.id)}">Apply</button>
-        </div>
-      </article>`).join("") || "<p>No scenes configured yet.</p>";
-  } catch (error) {
-    scenesStatus.textContent = `Could not load scenes: ${error.message}`;
-  }
-}
-
 document.addEventListener("change", async event => {
   const slider = event.target.closest("[data-speaker]");
   if (!slider) return;
@@ -167,11 +157,13 @@ document.addEventListener("click", async event => {
     if (!token) return;
     applyButton.disabled = true;
     try {
-      await api(`/scenes/${encodeURIComponent(applyButton.dataset.apply)}/apply`, {
+      const results = await api(`/scenes/${encodeURIComponent(applyButton.dataset.apply)}/apply`, {
         method: "POST",
         headers: {"X-BEO-TOKEN": token}
       });
-      scenesStatus.textContent = "Scene applied.";
+      scenesStatus.textContent = results.length
+        ? results.map(result => `${result.speaker_id}: ${result.status}${result.message ? ` (${result.message})` : ""}`).join("; ")
+        : "Scene has no speaker actions.";
     } catch (error) {
       scenesStatus.textContent = `Could not apply scene: ${error.message}`;
     } finally {
@@ -271,4 +263,3 @@ document.querySelector("#discover").addEventListener("click", async event => {
 });
 
 loadSpeakers();
-loadScenes();
