@@ -1393,7 +1393,7 @@ body:has(.listen-screen) {
 }
 
 .search-drawer[open] summary::after {
-  content: "âˆ’";
+  content: "−";
 }
 
 .search-drawer label {
