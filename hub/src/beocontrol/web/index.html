@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vivaldi</title>
+  <link rel="stylesheet" href="/static/styles.css?v=listen-volume-position-2">
+</head>
+<body>
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="Vivaldi home">Vivaldi</a>
+    <nav aria-label="Main navigation">
+      <a href="#listen" data-view="listen">Listen</a>
+      <a href="#system" data-view="system">System</a>
+      <a href="#scenes" data-view="scenes">Scenes</a>
+    </nav>
+    <span id="connection" class="connection-status"><span class="status-dot"></span><span id="connection-label">Connecting...</span></span>
+  </header>
+  <main>
+    <section id="tidal-section" class="listen-screen app-page" data-page="listen">
+      <div class="listen-backdrop" aria-hidden="true">
+        <img id="tidal-background" alt="">
+      </div>
+      <div class="listen-heading">
+        <p class="eyebrow">STREAMING</p>
+        <h1>Listen</h1>
+        <p id="tidal-status" role="status">Checking Tidal connection...</p>
+        <button id="tidal-connect" class="outline-button" hidden>Connect Tidal</button>
+        <button id="focus-mode-toggle" class="outline-button" type="button" aria-pressed="false">
+          Focus mode
+        </button>
+      </div>
+      <div id="tidal-player" hidden>
+        <button id="focus-mode-exit" class="outline-button" type="button">Exit focus</button>
+        <div class="player-layout">
+          <div class="now-playing">
+            <div class="artwork-frame">
+              <img id="tidal-artwork" alt="" hidden>
+              <div class="artwork-placeholder" aria-hidden="true"><span></span></div>
+            </div>
+            <div class="volume-control artwork-volume-control">
+              <label for="tidal-volume">
+                <span id="tidal-volume-value">—</span>
+              </label>
+              <input id="tidal-volume" type="range" min="0" max="100" value="0" aria-label="Speaker volume">
+            </div>
+            <div class="track-details">
+              <p class="eyebrow">NOW PLAYING</p>
+              <strong id="tidal-title">Nothing playing</strong>
+              <p id="tidal-artist"></p>
+              <p id="tidal-album"></p>
+              <div class="current-track-actions" aria-label="Track library actions" hidden>
+                <button id="current-track-favorite" type="button" data-favorite-track="" aria-label="Add track to Tidal favorites" title="Add to favorites" aria-pressed="false">
+                  <span class="track-action-icon" aria-hidden="true">♡</span>
+                  <span class="track-action-label">Favorite</span>
+                </button>
+                <button id="current-track-playlist" type="button" data-playlist-track="" aria-label="Add track to a playlist" title="Add to playlist">
+                  <span class="track-action-icon" aria-hidden="true">+</span>
+                  <span class="track-action-label">Add to playlist</span>
+                </button>
+              </div>
+              <div class="track-progress">
+                <input id="tidal-progress" type="range" min="0" max="0" step="1000" value="0" aria-label="Track position" disabled>
+                <div class="track-time"><span id="tidal-elapsed">0:00</span><span id="tidal-duration">0:00</span></div>
+              </div>
+              <div class="playback-controls" aria-label="Playback controls">
+                <button type="button" data-playback="previous" aria-label="Previous track" title="Previous track">⏮</button>
+                <button type="button" data-playback="pause" aria-label="Pause" title="Pause">Ⅱ</button>
+                <button type="button" data-playback="play" aria-label="Play" title="Play" class="primary-control">▶</button>
+                <button type="button" data-playback="stop" aria-label="Stop" title="Stop">■</button>
+                <button type="button" data-playback="next" aria-label="Next track" title="Next track">⏭</button>
+              </div>
+            </div>
+          </div>
+          <div class="speaker-select-control">
+            <label for="tidal-speaker">PLAY ON</label>
+            <select id="tidal-speaker"></select>
+          </div>
+        </div>
+        <details id="tidal-search" class="search-drawer">
+          <summary>Find music</summary>
+          <div class="search-content">
+            <form id="tidal-search-form">
+              <label for="tidal-query">FIND A TRACK</label>
+              <div class="search-row">
+                <input id="tidal-query" name="q" type="search" maxlength="200" required placeholder="Track, artist, or album">
+                <button class="search-button" type="submit" aria-label="Search tracks">Search</button>
+              </div>
+            </form>
+            <div id="tidal-results" class="track-results" aria-live="polite"></div>
+          </div>
+        </details>
+        <dialog id="playlist-dialog" aria-labelledby="playlist-dialog-title">
+          <div class="playlist-dialog-content">
+            <h2 id="playlist-dialog-title">Add to playlist</h2>
+            <p id="playlist-dialog-track"></p>
+            <label for="playlist-select">YOUR PLAYLISTS</label>
+            <select id="playlist-select"></select>
+            <p id="playlist-dialog-status" role="status"></p>
+            <button id="playlist-token-settings" type="button" class="outline-button" hidden>
+              Update hub token
+            </button>
+            <div class="playlist-dialog-actions">
+              <button id="playlist-dialog-cancel" type="button" class="outline-button">Cancel</button>
+              <button id="playlist-add-track" type="button" class="primary-button">Add track</button>
+            </div>
+            <details class="create-playlist">
+              <summary>Create a playlist</summary>
+              <label for="new-playlist-name">PLAYLIST NAME</label>
+              <input id="new-playlist-name" type="text" maxlength="250" autocomplete="off">
+              <button id="create-playlist" type="button" class="outline-button">Create playlist</button>
+            </details>
+          </div>
+        </dialog>
+      </div>
+    </section>
+    <section id="system-page" class="app-page" data-page="system" hidden>
+      <div class="system-page-content">
+        <section id="speakers-section" aria-labelledby="speakers-title">
+          <div class="section-heading">
+            <p class="eyebrow">YOUR SYSTEM</p>
+            <h1 id="speakers-title">Speakers</h1>
+            <p>Manage your speakers and find new ones on your network.</p>
+          </div>
+          <p id="system-status" class="page-status" role="status"></p>
+          <div id="speakers" class="speaker-grid"></div>
+        </section>
+        <section id="control-access-section" aria-labelledby="control-access-title">
+          <div class="section-heading">
+            <p class="eyebrow">SECURE CONTROLS</p>
+            <h2 id="control-access-title">Control access</h2>
+            <p>Enter the hub token to enable playback, volume, and speaker changes.</p>
+          </div>
+          <form id="hub-token-form">
+            <label for="hub-token">HUB CONTROL TOKEN</label>
+            <div class="token-row">
+              <input id="hub-token" type="password" autocomplete="off" spellcheck="false">
+              <button class="token-save" type="submit">Save</button>
+            </div>
+            <p id="hub-token-status" role="status">Enter BEO_API_TOKEN from hub/.env to verify and enable controls.</p>
+          </form>
+        </section>
+        <section id="discovery-section" aria-labelledby="discovery-title">
+          <div class="section-heading">
+            <p class="eyebrow">ADD TO YOUR SYSTEM</p>
+            <h2 id="discovery-title">Discover speakers</h2>
+            <p>Find speakers connected to your local network.</p>
+          </div>
+          <button id="discover" class="outline-button">Detect speakers on Wi-Fi/LAN</button>
+          <div id="discovered" class="discovered-grid"></div>
+        </section>
+      </div>
+    </section>
+    <section id="scenes-page" class="app-page" data-page="scenes" hidden>
+      <div class="system-page-content">
+        <section id="scenes-section" aria-labelledby="scenes-title">
+          <div class="section-heading">
+            <p class="eyebrow">ONE-TOUCH LISTENING</p>
+            <h1 id="scenes-title">Scenes</h1>
+            <p>Set the room up for the moment.</p>
+          </div>
+          <p id="scenes-status" class="page-status" role="status"></p>
+          <div id="scenes" class="scene-list"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <span class="wordmark">Vivaldi</span>
+    <span>Independent local audio control</span>
+  </footer>
+  <script src="/static/app.js?v=speaker-rename-3"></script>
+  <script src="/static/tidal.js?v=22"></script>
+</body>
+</html>

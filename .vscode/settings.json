@@ -1,0 +1,5 @@
+{
+  "python.defaultInterpreterPath": "${workspaceFolder}/hub/.venv/Scripts/python.exe",
+  "ruff.enable": true,
+  "python.terminal.useEnvFile": true
+}

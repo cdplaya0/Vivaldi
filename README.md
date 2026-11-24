@@ -1,0 +1,98 @@
+# Vivaldi
+
+Vivaldi is a local FastAPI hub and web UI for Bang & Olufsen Mozart-platform speakers.
+
+## Start the hub
+
+Run these commands from the project root:
+
+```powershell
+cd hub
+Copy-Item .env.example .env
+# Edit .env with the Balance IP and a strong API token
+python -m pip install -e ".[dev]"
+python -m uvicorn beocontrol.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+Open `http://localhost:8000`.
+
+## Speaker discovery
+
+The hub can detect speakers by mDNS and scan the local `/24` Wi-Fi/LAN subnet.
+Open the web UI and use **Detect speakers on Wi-Fi/LAN**.
+
+Discovered speakers can be added with the write-token; entries are persisted in
+`data/speakers.json`.
+
+On Android 12 and newer, Bluetooth discovery requires `BLUETOOTH_SCAN` and
+`BLUETOOTH_CONNECT`; older devices require location access. Bluetooth discovery
+finds nearby devices, while Mozart API control still requires the speaker IP and
+LAN/Wi-Fi connectivity.
+
+The Android app includes Wi-Fi/LAN discovery using both local DNS-SD/mDNS
+and a bounded `/24` subnet probe. Detected hosts can populate the Speaker IP
+field directly; discovery does not require entering an IP manually.
+
+## Interface design
+
+The web UI takes direction from the public Bang & Olufsen storefront: a
+full-bleed cinematic hero, restrained centered navigation, warm light editorial
+sections, large quiet typography, generous whitespace, subtle materials, and
+minimal outlined controls. Speaker controls, album art, and scenes remain
+functional and readable within that treatment. The design is an independent
+interpretation; it does not use B&O logos, product photography, or imply
+affiliation.
+
+BeoSupreme is a proprietary brand typeface and is not bundled here. The apps
+use platform/system typography instead.
+
+## Hardware verification
+
+From the project root:
+
+```powershell
+cd hub
+python scripts/phase0_check.py
+```
+
+Record confirmed behavior locally in `docs/phase0-findings.md`; it is not tracked by Git.
+
+## Tidal search and playback
+
+The hub uses Tidal's official OpenAPI and OAuth PKCE authorization flow. Create
+a Tidal developer API client and register this exact redirect URI:
+
+```text
+http://localhost:8000/tidal/callback
+```
+
+Set its client ID in `hub/.env`:
+
+```env
+BEO_TIDAL_CLIENT_ID=your-tidal-client-id
+BEO_TIDAL_COUNTRY_CODE=US
+```
+
+Restart the hub, open it on the hub computer, and select **Connect Tidal**.
+Tidal access and refresh tokens are stored locally in the gitignored
+`data/tidal-auth.json`. The hub never asks for or stores your Tidal password.
+Search and select a track, then use the play controls and artwork panel. The
+speaker-side queue/play command support uses Mozart's Tidal source.
+
+To save tracks to your Tidal collection or create and add tracks to playlists,
+reconnect Tidal when prompted so the account can grant collection and playlist
+access. These write actions also require the hub control token saved on the
+System page.
+
+The OAuth callback uses `localhost`, so complete account connection in a browser
+on the hub computer rather than from the Android phone.
+
+## Tests
+
+From the project root:
+
+```powershell
+cd hub
+python -m pytest
+python -m ruff check src tests scripts
+```

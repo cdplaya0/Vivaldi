@@ -1,0 +1,1 @@
+"""Beocontrol local hub."""
