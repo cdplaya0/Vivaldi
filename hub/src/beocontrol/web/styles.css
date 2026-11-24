@@ -1481,21 +1481,22 @@ body:has(.listen-screen) {
 .search-kinds span {
   display: inline-block;
   padding: 7px 14px;
-  border: 1px solid var(--line);
+  border: 1px solid rgb(255 255 255 / 0.3);
   border-radius: 999px;
-  color: var(--ink-soft);
+  color: rgb(255 255 255 / 0.72);
   font-size: 0.85rem;
   cursor: pointer;
 }
 
 .search-kinds input:checked + span {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: #fff;
+  background: #fff;
+  color: #171715;
   font-weight: 600;
 }
 
 .search-kinds input:focus-visible + span {
-  outline: 2px solid var(--accent);
+  outline: 2px solid #fff;
   outline-offset: 2px;
 }
 
