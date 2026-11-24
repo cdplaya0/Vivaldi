@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vivaldi</title>
-  <link rel="stylesheet" href="/static/styles.css?v=scenes-14">
+  <link rel="stylesheet" href="/static/styles.css?v=scenes-15">
 </head>
 <body>
   <header class="site-header">
@@ -13,6 +13,7 @@
       <a href="#listen" data-view="listen">Listen</a>
       <a href="#system" data-view="system">System</a>
       <a href="#scenes" data-view="scenes">Scenes</a>
+      <a href="#lights" data-view="lights">Lights</a>
     </nav>
     <span id="connection" class="connection-status"><span class="status-dot"></span><span id="connection-label">Connecting...</span></span>
   </header>
@@ -314,13 +315,58 @@
         </section>
       </div>
     </section>
+    <section id="lights-page" class="app-page" data-page="lights" hidden>
+      <div class="system-page-content">
+        <section id="lights-section" aria-labelledby="lights-title">
+          <div class="section-heading">
+            <p class="eyebrow">PHILIPS HUE</p>
+            <h1 id="lights-title">Lights</h1>
+            <p>Let your lights follow the album art of whatever is playing.</p>
+          </div>
+          <p id="hue-status" class="page-status" role="status"></p>
+          <form id="hue-connect" class="scene-form" hidden>
+            <h2>Connect your Hue Bridge</h2>
+            <p>Enter the bridge IP address, press the round link button on the bridge, then select Connect.</p>
+            <label>Bridge IP address <input name="host" inputmode="decimal" placeholder="192.168.1.20" required></label>
+            <div class="scene-toolbar">
+              <button type="submit" class="outline-button">Connect</button>
+              <button type="button" class="outline-button" id="hue-find">Find bridge</button>
+            </div>
+          </form>
+          <div id="hue-main" hidden>
+            <form id="hue-sync" class="scene-form">
+              <h2>Sync to music</h2>
+              <label class="hue-toggle"><input type="checkbox" name="enabled"> Match lights to the playing album art</label>
+              <label>Speaker <select name="speaker_id"></select></label>
+              <label>Brightness <output id="hue-brightness-value">80%</output>
+                <input name="brightness" type="range" min="1" max="100" step="1" value="80"></label>
+              <label>Fade time <output id="hue-fade-value">2 s</output>
+                <input name="fade" type="range" min="0" max="10" step="0.5" value="2"></label>
+              <fieldset id="hue-targets"><legend>Rooms and lights to sync</legend></fieldset>
+              <div class="hue-now">
+                <div id="hue-palette" class="hue-palette" aria-label="Current colors"></div>
+                <span id="hue-track"></span>
+              </div>
+              <div class="scene-toolbar">
+                <button type="submit" class="outline-button">Save</button>
+                <button type="button" class="outline-button" id="hue-sync-now">Sync now</button>
+                <button type="button" class="outline-button" id="hue-disconnect">Disconnect bridge</button>
+              </div>
+            </form>
+            <h2>Hue scenes</h2>
+            <div id="hue-scenes" class="scene-list"></div>
+          </div>
+        </section>
+      </div>
+    </section>
   </main>
   <footer class="site-footer">
     <span class="wordmark">Vivaldi</span>
     <span>Independent local audio control</span>
   </footer>
-  <script src="/static/app.js?v=scenes-1"></script>
+  <script src="/static/app.js?v=scenes-2"></script>
   <script src="/static/scenes.js?v=1"></script>
+  <script src="/static/hue.js?v=2"></script>
   <script src="/static/tidal.js?v=40"></script>
 </body>
 </html>

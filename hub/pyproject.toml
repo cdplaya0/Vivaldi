@@ -15,6 +15,7 @@ dependencies = [
   "mozart-api>=6.2",
   "zeroconf>=0.136",
   "httpx>=0.28",
+  "pillow>=10",
 ]
 
 [project.optional-dependencies]

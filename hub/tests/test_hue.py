@@ -1,0 +1,176 @@
+import io
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from PIL import Image
+
+from beocontrol.api.routes_hue import create_hue_routes
+from beocontrol.hue import (
+    HueError,
+    HuePairingError,
+    HueService,
+    SyncConfig,
+    SyncTarget,
+    extract_palette,
+    rgb_to_xy,
+)
+
+
+def png(*bands: tuple[int, int, int]) -> bytes:
+    image = Image.new("RGB", (60, 60))
+    width = 60 // len(bands)
+    for index, color in enumerate(bands):
+        image.paste(color, (index * width, 0, (index + 1) * width, 60))
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+class FakeSpeaker:
+    def __init__(self) -> None:
+        self.track = {"title": "A", "artist": "B", "source_internal_id": "1", "artwork_url": "https://art/1.png"}
+
+    async def tidal_now_playing(self):
+        return self.track
+
+
+def make_service(tmp_path: Path, handler, speaker: FakeSpeaker | None = None) -> HueService:
+    speaker = speaker or FakeSpeaker()
+    art = httpx.MockTransport(lambda request: httpx.Response(200, content=png((200, 20, 20), (20, 20, 200))))
+    service = HueService(
+        tmp_path / "hue.json",
+        lambda speaker_id: speaker,
+        transport=httpx.MockTransport(handler),
+        artwork_transport=art,
+    )
+    service.bridge_host = "192.168.1.20"
+    service.app_key = "key"
+    return service
+
+
+def test_palette_prefers_vivid_distinct_colors_and_skips_near_black() -> None:
+    palette = extract_palette(png((200, 20, 20), (10, 10, 10), (20, 20, 200)))
+
+    assert "#0a0a0a" not in palette
+    assert len(palette) == 2
+    assert rgb_to_xy(255, 255, 255) == pytest.approx((0.3227, 0.329), abs=0.01)
+    assert rgb_to_xy(0, 0, 0) == (0.3127, 0.329)
+
+
+@pytest.mark.asyncio
+async def test_pairing_requires_link_button_then_stores_key(tmp_path: Path) -> None:
+    pressed = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not pressed:
+            return httpx.Response(200, json=[{"error": {"type": 101, "description": "link button not pressed"}}])
+        return httpx.Response(200, json=[{"success": {"username": "abc", "clientkey": "ck"}}])
+
+    service = HueService(tmp_path / "hue.json", lambda _id: None, transport=httpx.MockTransport(handler))
+    with pytest.raises(HuePairingError):
+        await service.pair("192.168.1.20")
+    with pytest.raises(HueError):
+        await service.pair("example.com")
+    pressed = True
+    await service.pair("192.168.1.20")
+
+    reloaded = HueService(tmp_path / "hue.json", lambda _id: None)
+    assert reloaded.paired and reloaded.app_key == "abc"
+
+
+@pytest.mark.asyncio
+async def test_sync_applies_once_per_track_and_spreads_colors(tmp_path: Path) -> None:
+    puts: list[tuple[str, dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        puts.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"errors": [], "data": []})
+
+    speaker = FakeSpeaker()
+    service = make_service(tmp_path, handler, speaker)
+    service.configure_sync(
+        SyncConfig(
+            enabled=True,
+            speaker_id="speaker-1",
+            brightness=60,
+            targets=[
+                SyncTarget(type="light", id="l1"),
+                SyncTarget(type="grouped_light", id="g1"),
+            ],
+        )
+    )
+
+    assert await service.sync_once() is True
+    assert await service.sync_once() is False
+    speaker.track = {**speaker.track, "source_internal_id": "2", "artwork_url": "https://art/2.png"}
+    assert await service.sync_once() is True
+
+    assert [path for path, _ in puts[:2]] == [
+        "/clip/v2/resource/light/l1",
+        "/clip/v2/resource/grouped_light/g1",
+    ]
+    assert len(puts) == 4
+    first, second = puts[0][1], puts[1][1]
+    assert first["dimming"]["brightness"] == 60
+    assert first["dynamics"]["duration"] == 2000
+    assert first["color"] != second["color"]
+
+
+@pytest.mark.asyncio
+async def test_disabled_sync_does_nothing_and_resources_are_summarized(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        data = {
+            "/clip/v2/resource/light": [
+                {"id": "l1", "metadata": {"name": "Lamp"}, "on": {"on": True}, "color": {}}
+            ],
+            "/clip/v2/resource/room": [
+                {
+                    "id": "r1",
+                    "metadata": {"name": "Den"},
+                    "children": [{"rid": "d1", "rtype": "device"}],
+                    "services": [{"rid": "g1", "rtype": "grouped_light"}],
+                }
+            ],
+            "/clip/v2/resource/zone": [],
+            "/clip/v2/resource/device": [
+                {"id": "d1", "services": [{"rid": "l1", "rtype": "light"}]}
+            ],
+            "/clip/v2/resource/scene": [
+                {"id": "s1", "metadata": {"name": "Relax"}, "group": {"rid": "r1", "rtype": "room"}}
+            ],
+        }[request.url.path]
+        return httpx.Response(200, json={"errors": [], "data": data})
+
+    service = make_service(tmp_path, handler)
+    assert await service.sync_once() is False
+    resources = await service.resources()
+
+    assert resources["rooms"] == [
+        {"id": "r1", "grouped_light_id": "g1", "name": "Den", "light_count": 1}
+    ]
+    assert resources["lights"][0]["supports_color"] is True
+    assert resources["scenes"][0]["group_name"] == "Den"
+
+
+@pytest.mark.asyncio
+async def test_routes_require_token_and_validate_sync(tmp_path: Path) -> None:
+    service = make_service(tmp_path, lambda request: httpx.Response(200, json={"errors": []}))
+    app = FastAPI()
+    app.include_router(create_hue_routes(service, "secret"))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        headers = {"X-BEO-TOKEN": "secret"}
+        body = {"enabled": True, "speaker_id": "speaker-1", "targets": []}
+        denied = await client.put("/hue/sync", json=body)
+        invalid = await client.put("/hue/sync", json=body, headers=headers)
+        body["targets"] = [{"type": "light", "id": "l1"}]
+        saved = await client.put("/hue/sync", json=body, headers=headers)
+        status = await client.get("/hue/status")
+        scene = await client.post("/hue/scenes/s1/activate", headers=headers)
+
+    assert (denied.status_code, invalid.status_code, saved.status_code) == (401, 422, 200)
+    assert status.json()["sync"]["targets"][0]["id"] == "l1"
+    assert "app_key" not in status.text
+    assert scene.status_code == 200

@@ -26,6 +26,7 @@ function currentView() {
     return "system";
   }
   if (hash === "scenes" || hash === "scenes-section") return "scenes";
+  if (hash === "lights") return "lights";
   if (hash === "swipe-mode" || hash === "album-view") return "swipe-mode";
   return "listen";
 }

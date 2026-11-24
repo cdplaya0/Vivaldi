@@ -100,6 +100,17 @@ System page.
 The OAuth callback uses `localhost`, so complete account connection in a browser
 on the hub computer rather than from the Android phone.
 
+## Philips Hue lights
+
+Open **Lights**, enter your Hue Bridge (v2) IP address, press the bridge's link
+button, and select Connect. The app key is stored in `data/hue.json` (not
+committed). Pick a speaker, rooms and lights, then enable sync: the hub polls the
+speaker and sets the chosen lights to colors extracted from the playing track's
+album art whenever the track changes. Hue scenes can be activated from the same
+page. Changes require the hub control token saved on the System page.
+
+Roadmap: tempo-aware pulsing (level 2) and live beat sync.
+
 ## Tests
 
 From the project root:

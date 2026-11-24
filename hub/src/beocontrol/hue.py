@@ -1,0 +1,370 @@
+from __future__ import annotations
+
+import asyncio
+import colorsys
+import io
+import ipaddress
+import json
+import logging
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Literal
+
+import httpx
+from PIL import Image
+from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
+
+POLL_SECONDS = 4.0
+MAX_ARTWORK_BYTES = 5 * 1024 * 1024
+PALETTE_SIZE = 3
+
+
+class HueError(Exception):
+    """A Hue Bridge request failed in a way the user can act on."""
+
+
+class HuePairingError(HueError):
+    """The bridge link button has not been pressed yet."""
+
+
+class SyncTarget(BaseModel):
+    type: Literal["light", "grouped_light"]
+    id: str = Field(min_length=1, max_length=64)
+    name: str = Field(default="", max_length=100)
+
+
+class SyncConfig(BaseModel):
+    enabled: bool = False
+    speaker_id: str | None = None
+    targets: list[SyncTarget] = Field(default_factory=list, max_length=100)
+    brightness: int = Field(default=80, ge=1, le=100)
+    transition_ms: int = Field(default=2000, ge=0, le=10000)
+
+
+def rgb_to_xy(red: int, green: int, blue: int) -> tuple[float, float]:
+    """Convert sRGB to CIE xy using the Hue wide-gamut conversion."""
+
+    def linear(channel: int) -> float:
+        value = channel / 255
+        return ((value + 0.055) / 1.055) ** 2.4 if value > 0.04045 else value / 12.92
+
+    r, g, b = linear(red), linear(green), linear(blue)
+    x = r * 0.664511 + g * 0.154324 + b * 0.162028
+    y = r * 0.283881 + g * 0.668433 + b * 0.047685
+    z = r * 0.000088 + g * 0.072310 + b * 0.986039
+    total = x + y + z
+    if total == 0:
+        return 0.3127, 0.3290
+    return round(x / total, 4), round(y / total, 4)
+
+
+def extract_palette(image_bytes: bytes, size: int = PALETTE_SIZE) -> list[str]:
+    """Pick up to `size` vivid, distinct colors from album art as #rrggbb strings."""
+    with Image.open(io.BytesIO(image_bytes)) as source:
+        image = source.convert("RGB").resize((48, 48))
+    quantized = image.quantize(colors=8, method=Image.Quantize.MEDIANCUT)
+    palette = quantized.getpalette() or []
+    candidates: list[tuple[float, float, tuple[int, int, int]]] = []
+    for count, index in quantized.getcolors() or []:
+        rgb = tuple(palette[index * 3 : index * 3 + 3])
+        hue, saturation, value = colorsys.rgb_to_hsv(*(channel / 255 for channel in rgb))
+        if value < 0.15:
+            continue
+        # Favor common colors, but let saturated ones beat large muddy areas.
+        candidates.append((count * (0.2 + saturation) ** 2, hue, rgb))
+    if not candidates:
+        return ["#ffb46b"]
+    candidates.sort(reverse=True)
+    chosen: list[tuple[float, tuple[int, int, int]]] = []
+    for _score, hue, rgb in candidates:
+        distance_ok = all(
+            min(abs(hue - other), 1 - abs(hue - other)) > 0.06 for other, _ in chosen
+        )
+        if distance_ok:
+            chosen.append((hue, rgb))
+        if len(chosen) == size:
+            break
+    return ["#{:02x}{:02x}{:02x}".format(*rgb) for _hue, rgb in chosen]
+
+
+def hex_to_rgb(value: str) -> tuple[int, int, int]:
+    return int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16)
+
+
+def validate_bridge_host(host: str) -> str:
+    try:
+        address = ipaddress.ip_address(host.strip())
+    except ValueError as exc:
+        raise HueError("Enter the bridge's IP address, for example 192.168.1.20") from exc
+    if not address.is_private:
+        raise HueError("The bridge must be on your local network")
+    return str(address)
+
+
+class HueService:
+    def __init__(
+        self,
+        state_file: Path,
+        get_speaker: Callable[[str], Any],
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        artwork_transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.state_file = state_file
+        self.get_speaker = get_speaker
+        self._transport = transport
+        self._artwork_transport = artwork_transport
+        self.bridge_host: str | None = None
+        self.app_key: str | None = None
+        self.sync = SyncConfig()
+        self.last_palette: list[str] = []
+        self.last_track: str | None = None
+        self.last_error: str | None = None
+        self._last_key: str | None = None
+        self._palettes: dict[str, list[str]] = {}
+        self._task: asyncio.Task[None] | None = None
+        self._load()
+
+    @property
+    def paired(self) -> bool:
+        return bool(self.bridge_host and self.app_key)
+
+    def _load(self) -> None:
+        if not self.state_file.exists():
+            return
+        try:
+            data = json.loads(self.state_file.read_text(encoding="utf-8"))
+            self.bridge_host = data.get("bridge_host")
+            self.app_key = data.get("app_key")
+            self.sync = SyncConfig.model_validate(data.get("sync") or {})
+        except (OSError, ValueError):
+            logger.warning("Ignoring unreadable Hue state file %s", self.state_file)
+
+    def _save(self) -> None:
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "bridge_host": self.bridge_host,
+            "app_key": self.app_key,
+            "sync": self.sync.model_dump(),
+        }
+        temporary = self.state_file.with_suffix(".tmp")
+        temporary.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        temporary.replace(self.state_file)
+
+    def _client(self, **kwargs: Any) -> httpx.AsyncClient:
+        # Hue bridges present a self-signed certificate, so it cannot be verified.
+        return httpx.AsyncClient(verify=False, timeout=6.0, transport=self._transport, **kwargs)
+
+    async def _bridge(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+        if not self.paired:
+            raise HueError("Hue Bridge is not connected")
+        try:
+            async with self._client(headers={"hue-application-key": self.app_key}) as client:
+                response = await client.request(
+                    method, f"https://{self.bridge_host}/clip/v2/resource{path}", json=body
+                )
+        except httpx.HTTPError as exc:
+            raise HueError(f"Could not reach the Hue Bridge: {exc}") from exc
+        if response.status_code in (401, 403):
+            raise HueError("The Hue Bridge rejected the saved key. Connect it again.")
+        if response.status_code >= 400:
+            raise HueError(f"Hue Bridge returned HTTP {response.status_code}")
+        return response.json()
+
+    async def discover(self) -> list[dict[str, str]]:
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                response = await client.get("https://discovery.meethue.com")
+            response.raise_for_status()
+            found = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HueError(f"Bridge discovery failed: {exc}. Enter the bridge IP instead.") from exc
+        return [
+            {"id": str(item.get("id", "")), "host": str(item["internalipaddress"])}
+            for item in found
+            if isinstance(item, dict) and item.get("internalipaddress")
+        ]
+
+    async def pair(self, host: str) -> None:
+        host = validate_bridge_host(host)
+        try:
+            async with self._client() as client:
+                response = await client.post(
+                    f"https://{host}/api",
+                    json={"devicetype": "vivaldi#hub", "generateclientkey": True},
+                )
+            result = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HueError(f"Could not reach the Hue Bridge at {host}: {exc}") from exc
+        entry = result[0] if isinstance(result, list) and result else {}
+        if "success" in entry:
+            self.bridge_host = host
+            self.app_key = entry["success"]["username"]
+            self._last_key = None
+            self._save()
+            return
+        error = entry.get("error", {})
+        if error.get("type") == 101:
+            raise HuePairingError("Press the round link button on the bridge, then try again")
+        raise HueError(error.get("description") or "The bridge refused the connection")
+
+    def unpair(self) -> None:
+        self.bridge_host = None
+        self.app_key = None
+        self.sync = SyncConfig()
+        self.last_palette = []
+        self._last_key = None
+        self._save()
+
+    async def resources(self) -> dict[str, list[dict[str, Any]]]:
+        lights, rooms, zones, scenes, devices = await asyncio.gather(
+            self._bridge("GET", "/light"),
+            self._bridge("GET", "/room"),
+            self._bridge("GET", "/zone"),
+            self._bridge("GET", "/scene"),
+            self._bridge("GET", "/device"),
+        )
+        light_owner = {
+            service["rid"]: device["id"]
+            for device in devices.get("data", [])
+            for service in device.get("services", [])
+            if service.get("rtype") == "light"
+        }
+
+        def group(item: dict[str, Any]) -> dict[str, Any] | None:
+            grouped = next(
+                (s["rid"] for s in item.get("services", []) if s.get("rtype") == "grouped_light"),
+                None,
+            )
+            if grouped is None:
+                return None
+            members = {child["rid"] for child in item.get("children", [])}
+            count = sum(1 for owner in light_owner.values() if owner in members)
+            return {
+                "id": item["id"],
+                "grouped_light_id": grouped,
+                "name": item.get("metadata", {}).get("name", "Room"),
+                "light_count": count,
+            }
+
+        group_names = {}
+        for item in (*rooms.get("data", []), *zones.get("data", [])):
+            group_names[item["id"]] = item.get("metadata", {}).get("name", "")
+        return {
+            "lights": [
+                {
+                    "id": item["id"],
+                    "name": item.get("metadata", {}).get("name", "Light"),
+                    "on": bool(item.get("on", {}).get("on")),
+                    "supports_color": "color" in item,
+                }
+                for item in lights.get("data", [])
+            ],
+            "rooms": [g for g in map(group, rooms.get("data", [])) if g],
+            "zones": [g for g in map(group, zones.get("data", [])) if g],
+            "scenes": [
+                {
+                    "id": item["id"],
+                    "name": item.get("metadata", {}).get("name", "Scene"),
+                    "group_name": group_names.get(item.get("group", {}).get("rid", ""), ""),
+                }
+                for item in scenes.get("data", [])
+            ],
+        }
+
+    async def activate_scene(self, scene_id: str) -> None:
+        await self._bridge("PUT", f"/scene/{scene_id}", {"recall": {"action": "active"}})
+
+    def configure_sync(self, config: SyncConfig) -> None:
+        self.sync = config
+        self._last_key = None
+        self._save()
+
+    async def apply_palette(self, palette: list[str]) -> None:
+        if not palette or not self.sync.targets:
+            return
+        failures: list[str] = []
+        calls = []
+        for index, target in enumerate(self.sync.targets):
+            x, y = rgb_to_xy(*hex_to_rgb(palette[index % len(palette)]))
+            body = {
+                "on": {"on": True},
+                "color": {"xy": {"x": x, "y": y}},
+                "dimming": {"brightness": float(self.sync.brightness)},
+                "dynamics": {"duration": self.sync.transition_ms},
+            }
+            calls.append(self._bridge("PUT", f"/{target.type}/{target.id}", body))
+        for target, result in zip(
+            self.sync.targets, await asyncio.gather(*calls, return_exceptions=True), strict=True
+        ):
+            if isinstance(result, Exception):
+                failures.append(f"{target.name or target.id}: {result}")
+            elif result.get("errors"):
+                failures.append(
+                    f"{target.name or target.id}: {result['errors'][0].get('description', 'error')}"
+                )
+        self.last_palette = palette
+        self.last_error = "; ".join(failures) or None
+
+    async def _palette_for(self, artwork_url: str) -> list[str]:
+        cached = self._palettes.get(artwork_url)
+        if cached:
+            return cached
+        if not artwork_url.lower().startswith(("http://", "https://")):
+            raise HueError("Unsupported artwork URL")
+        async with httpx.AsyncClient(timeout=8.0, transport=self._artwork_transport) as client:
+            response = await client.get(artwork_url, follow_redirects=True)
+        response.raise_for_status()
+        if len(response.content) > MAX_ARTWORK_BYTES:
+            raise HueError("Artwork is too large")
+        palette = await asyncio.to_thread(extract_palette, response.content)
+        if len(self._palettes) >= 64:
+            self._palettes.pop(next(iter(self._palettes)))
+        self._palettes[artwork_url] = palette
+        return palette
+
+    async def sync_once(self, *, force: bool = False) -> bool:
+        """Apply the current track's colors; returns True when lights were updated."""
+        sync = self.sync
+        if not (self.paired and sync.speaker_id and sync.targets):
+            return False
+        if not force and not sync.enabled:
+            return False
+        speaker = self.get_speaker(sync.speaker_id)
+        if speaker is None:
+            raise HueError("The selected speaker is no longer configured")
+        playing = await speaker.tidal_now_playing()
+        artwork_url = playing.get("artwork_url")
+        title = playing.get("title")
+        if not title or not artwork_url:
+            return False
+        key = f"{playing.get('source_internal_id') or title}|{artwork_url}"
+        if key == self._last_key and not force:
+            return False
+        await self.apply_palette(await self._palette_for(str(artwork_url)))
+        self._last_key = key
+        self.last_track = f"{title} — {playing.get('artist') or ''}".strip(" —")
+        return True
+
+    async def run(self) -> None:
+        while True:
+            try:
+                await self.sync_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - keep the background loop alive
+                self.last_error = str(exc)
+                logger.debug("Hue sync tick failed: %s", exc)
+            await asyncio.sleep(POLL_SECONDS)
+
+    def start(self) -> None:
+        if self._task is None:
+            self._task = asyncio.create_task(self.run())
+
+    async def close(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._task = None

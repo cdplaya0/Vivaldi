@@ -2197,13 +2197,15 @@ body[data-view="listen"] .site-footer {
 }
 
 body[data-view="system"],
-body[data-view="scenes"] {
+body[data-view="scenes"],
+body[data-view="lights"] {
   background: var(--paper);
   color: var(--ink);
 }
 
 body[data-view="system"] .site-header,
-body[data-view="scenes"] .site-header {
+body[data-view="scenes"] .site-header,
+body[data-view="lights"] .site-header {
   background: rgb(247 246 242 / 0.94);
   color: var(--ink);
   -webkit-backdrop-filter: blur(16px);
@@ -2211,27 +2213,32 @@ body[data-view="scenes"] .site-header {
 }
 
 body[data-view="system"] .site-header .wordmark,
-body[data-view="scenes"] .site-header .wordmark {
+body[data-view="scenes"] .site-header .wordmark,
+body[data-view="lights"] .site-header .wordmark {
   color: var(--ink);
 }
 
 body[data-view="system"] .site-header nav a,
-body[data-view="scenes"] .site-header nav a {
+body[data-view="scenes"] .site-header nav a,
+body[data-view="lights"] .site-header nav a {
   color: var(--ink);
 }
 
 body[data-view="system"] .site-header nav a:hover,
-body[data-view="scenes"] .site-header nav a:hover {
+body[data-view="scenes"] .site-header nav a:hover,
+body[data-view="lights"] .site-header nav a:hover {
   color: var(--accent);
 }
 
 body[data-view="system"] .site-header .connection-status,
-body[data-view="scenes"] .site-header .connection-status {
+body[data-view="scenes"] .site-header .connection-status,
+body[data-view="lights"] .site-header .connection-status {
   color: var(--muted);
 }
 
 .app-page[data-page="system"],
-.app-page[data-page="scenes"] {
+.app-page[data-page="scenes"],
+.app-page[data-page="lights"] {
   min-height: 100svh;
   padding: 126px clamp(24px, 7vw, 112px) 72px;
   background: var(--paper);
@@ -2245,6 +2252,7 @@ body[data-view="scenes"] .site-header .connection-status {
 
 #speakers-section,
 #scenes-section,
+#lights-section,
 #control-access-section,
 #discovery-section {
   padding: 0;
@@ -2252,7 +2260,8 @@ body[data-view="scenes"] .site-header .connection-status {
 }
 
 #speakers-title,
-#scenes-title {
+#scenes-title,
+#lights-title {
   margin: 0;
   font-size: clamp(38px, 5vw, 58px);
   font-weight: 450;
@@ -2262,6 +2271,7 @@ body[data-view="scenes"] .site-header .connection-status {
 
 #speakers-section .section-heading,
 #scenes-section .section-heading,
+#lights-section .section-heading,
 #control-access-section .section-heading {
   margin-bottom: 30px;
 }
@@ -2516,6 +2526,57 @@ body[data-view="scenes"] .site-header .connection-status {
   justify-self: start;
 }
 
+.scene-form .hue-toggle,
+.scene-form .hue-target {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.scene-form .hue-toggle input,
+.scene-form .hue-target input {
+  width: 20px;
+  min-height: 20px;
+  flex: none;
+}
+
+#hue-targets {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.hue-group {
+  margin: 8px 0 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.hue-now {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 34px;
+}
+
+.hue-palette {
+  display: flex;
+  gap: 8px;
+}
+
+.hue-swatch {
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgb(23 23 21 / 0.15);
+  border-radius: 50%;
+}
+
 @media (max-width: 600px) {
   #scenes-section .scene-list .card {
     align-items: flex-start;
@@ -2525,7 +2586,8 @@ body[data-view="scenes"] .site-header .connection-status {
 
 @media (max-width: 760px) {
   .app-page[data-page="system"],
-  .app-page[data-page="scenes"] {
+  .app-page[data-page="scenes"],
+  .app-page[data-page="lights"] {
     padding: 112px 24px 54px;
   }
 
@@ -2536,12 +2598,14 @@ body[data-view="scenes"] .site-header .connection-status {
 
 @media (max-width: 600px) {
   .app-page[data-page="system"],
-  .app-page[data-page="scenes"] {
+  .app-page[data-page="scenes"],
+  .app-page[data-page="lights"] {
     padding: 106px 18px 42px;
   }
 
   #speakers-title,
-  #scenes-title {
+  #scenes-title,
+  #lights-title {
     font-size: 42px;
   }
 
