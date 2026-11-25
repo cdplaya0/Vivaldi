@@ -74,6 +74,7 @@ function updateHueSliderLabels() {
   document.querySelector("#hue-brightness-value").textContent = `${hueSync.elements.brightness.value}%`;
   document.querySelector("#hue-fade-value").textContent = `${hueSync.elements.fade.value} s`;
   document.querySelector("#hue-depth-value").textContent = `${hueSync.elements.pulse_depth.value}%`;
+  document.querySelector("#hue-rotate-value").textContent = `${hueSync.elements.rotate_seconds.value} s`;
 }
 
 async function loadHue({full = true} = {}) {
@@ -98,6 +99,8 @@ async function loadHue({full = true} = {}) {
     hueSync.elements.fade.value = status.sync.transition_ms / 1000;
     hueSync.elements.pulse.checked = status.sync.pulse;
     hueSync.elements.pulse_depth.value = status.sync.pulse_depth;
+    hueSync.elements.rotate.checked = status.sync.rotate;
+    hueSync.elements.rotate_seconds.value = status.sync.rotate_seconds;
     updateHueSliderLabels();
     renderHueTargets(resources, status.sync.targets);
     renderHueScenes(resources.scenes);
@@ -116,6 +119,8 @@ function hueSyncPayload() {
     transition_ms: Math.round(Number(form.fade.value) * 1000),
     pulse: form.pulse.checked,
     pulse_depth: Number(form.pulse_depth.value),
+    rotate: form.rotate.checked,
+    rotate_seconds: Number(form.rotate_seconds.value),
     targets: [...hueTargets.querySelectorAll("input:checked")].map(input => {
       const [type, ...rest] = input.value.split(":");
       return {type, id: rest.join(":"), name: input.dataset.name};

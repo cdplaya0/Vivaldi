@@ -348,6 +348,9 @@
               <label class="hue-toggle"><input type="checkbox" name="pulse"> Pulse the lights to the song's tempo</label>
               <label>Pulse depth <output id="hue-depth-value">40%</output>
                 <input name="pulse_depth" type="range" min="10" max="80" step="5" value="40"></label>
+              <label class="hue-toggle"><input type="checkbox" name="rotate"> Slowly fade colors from light to light</label>
+              <label>Rotate every <output id="hue-rotate-value">20 s</output>
+                <input name="rotate_seconds" type="range" min="4" max="120" step="2" value="20"></label>
               <fieldset id="hue-targets"><legend>Rooms and lights to sync</legend></fieldset>
               <div class="hue-now">
                 <div id="hue-palette" class="hue-palette" aria-label="Current colors"></div>
@@ -372,7 +375,7 @@
   </footer>
   <script src="/static/app.js?v=scenes-2"></script>
   <script src="/static/scenes.js?v=1"></script>
-  <script src="/static/hue.js?v=3"></script>
+  <script src="/static/hue.js?v=4"></script>
   <script src="/static/tidal.js?v=42"></script>
 </body>
 </html>

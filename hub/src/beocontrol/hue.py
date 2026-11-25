@@ -45,6 +45,8 @@ class SyncConfig(BaseModel):
     transition_ms: int = Field(default=2000, ge=0, le=10000)
     pulse: bool = False
     pulse_depth: int = Field(default=40, ge=10, le=80)
+    rotate: bool = False
+    rotate_seconds: int = Field(default=20, ge=4, le=300)
 
 
 def rgb_to_xy(red: int, green: int, blue: int) -> tuple[float, float]:
@@ -124,6 +126,8 @@ class HueService:
         self._playing = False
         self._pulse_high = True
         self._pulse_task: asyncio.Task[None] | None = None
+        self._rotate_task: asyncio.Task[None] | None = None
+        self._rotation = 0
         self._transport = transport
         self._artwork_transport = artwork_transport
         self.bridge_host: str | None = None
@@ -292,18 +296,19 @@ class HueService:
         self._last_key = None
         self._save()
 
-    async def apply_palette(self, palette: list[str]) -> None:
+    async def apply_palette(self, palette: list[str], transition_ms: int | None = None) -> None:
         if not palette or not self.sync.targets:
             return
         failures: list[str] = []
         calls = []
+        duration = self.sync.transition_ms if transition_ms is None else transition_ms
         for index, target in enumerate(self.sync.targets):
-            x, y = rgb_to_xy(*hex_to_rgb(palette[index % len(palette)]))
+            x, y = rgb_to_xy(*hex_to_rgb(palette[(index + self._rotation) % len(palette)]))
             body = {
                 "on": {"on": True},
                 "color": {"xy": {"x": x, "y": y}},
                 "dimming": {"brightness": float(self.sync.brightness)},
-                "dynamics": {"duration": self.sync.transition_ms},
+                "dynamics": {"duration": duration},
             }
             calls.append(self._bridge("PUT", f"/{target.type}/{target.id}", body))
         for target, result in zip(
@@ -403,6 +408,29 @@ class HueService:
                 logger.debug("Hue pulse tick failed", exc_info=True)
             await asyncio.sleep(delay)
 
+    async def rotate_once(self) -> float:
+        """Shift each light to the next palette color with a slow fade; returns the wait."""
+        sync = self.sync
+        if not (
+            self.paired and sync.enabled and sync.rotate and self._playing
+            and len(self.last_palette) > 1
+        ):
+            return 1.0
+        self._rotation = (self._rotation + 1) % len(self.last_palette)
+        await self.apply_palette(self.last_palette, min(sync.rotate_seconds * 1000, 10000))
+        return float(sync.rotate_seconds)
+
+    async def run_rotate(self) -> None:
+        while True:
+            delay = 1.0
+            try:
+                delay = await self.rotate_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.debug("Hue rotate tick failed", exc_info=True)
+            await asyncio.sleep(delay)
+
     async def run(self) -> None:
         while True:
             try:
@@ -418,10 +446,13 @@ class HueService:
         if self._task is None:
             self._task = asyncio.create_task(self.run())
             self._pulse_task = asyncio.create_task(self.run_pulse())
+            self._rotate_task = asyncio.create_task(self.run_rotate())
 
     async def close(self) -> None:
-        tasks = [task for task in (self._task, self._pulse_task) if task is not None]
+        tasks = [
+            task for task in (self._task, self._pulse_task, self._rotate_task) if task is not None
+        ]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        self._task = self._pulse_task = None
+        self._task = self._pulse_task = self._rotate_task = None

@@ -212,6 +212,38 @@ async def test_pulse_alternates_brightness_only_while_playing_with_tempo(tmp_pat
 
 
 @pytest.mark.asyncio
+async def test_rotate_shifts_palette_across_lights_with_slow_fade(tmp_path: Path) -> None:
+    puts: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        puts.append({"path": request.url.path, **json.loads(request.content)})
+        return httpx.Response(200, json={"errors": []})
+
+    service = make_service(tmp_path, handler)
+    service.configure_sync(
+        SyncConfig(
+            enabled=True,
+            speaker_id="speaker-1",
+            rotate=True,
+            rotate_seconds=20,
+            targets=[SyncTarget(type="light", id="l1"), SyncTarget(type="light", id="l2")],
+        )
+    )
+    service.last_palette = ["#ff0000", "#00ff00", "#0000ff"]
+    assert await service.rotate_once() == 1.0 and not puts
+
+    service._playing = True
+    assert await service.rotate_once() == 20.0
+    first = {p["path"]: p["color"]["xy"] for p in puts}
+    await service.rotate_once()
+    second = {p["path"]: p["color"]["xy"] for p in puts[2:]}
+
+    assert puts[0]["dynamics"]["duration"] == 10000
+    paths = list(first)
+    assert first[paths[1]] == second[paths[0]] and first != second
+
+
+@pytest.mark.asyncio
 async def test_bpm_lookup_uses_isrc_and_caches_including_misses(tmp_path: Path) -> None:
     from beocontrol.bpm import BpmLookup
 
