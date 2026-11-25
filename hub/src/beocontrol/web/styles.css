@@ -1230,7 +1230,8 @@ body:has(.listen-screen) {
   font-size: 12px;
 }
 
-#queue-dialog {
+#queue-dialog,
+#collection-dialog {
   width: min(560px, calc(100vw - 36px));
   max-width: none;
   max-height: calc(100svh - 36px);
@@ -1240,7 +1241,8 @@ body:has(.listen-screen) {
   color: var(--ink);
 }
 
-#queue-dialog::backdrop {
+#queue-dialog::backdrop,
+#collection-dialog::backdrop {
   background: rgb(0 0 0 / 0.6);
   backdrop-filter: blur(4px);
 }
@@ -1287,40 +1289,48 @@ body:has(.listen-screen) {
   opacity: 0.5;
 }
 
-#queue-status {
+#queue-status,
+#collection-status {
   color: var(--muted);
   font-size: 13px;
 }
 
-#queue-list {
+#queue-list,
+#collection-list {
   margin: 16px 0 0;
   padding-left: 24px;
 }
 
-#queue-list li {
+#queue-list li,
+#collection-list li {
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
 }
 
 #queue-list strong,
-#queue-list span {
+#queue-list span,
+#collection-list strong,
+#collection-list span {
   display: block;
 }
 
-#queue-list .queue-actions {
+#queue-list .queue-actions,
+#collection-list .queue-actions {
   display: flex;
   gap: 6px;
   margin-top: 8px;
 }
 
-#queue-list .queue-actions button {
+#queue-list .queue-actions button,
+#collection-list .queue-actions button {
   min-width: 40px;
   min-height: 36px;
   padding: 0 10px;
   cursor: pointer;
 }
 
-#queue-list span {
+#queue-list span,
+#collection-list span {
   margin-top: 4px;
   color: var(--muted);
   font-size: 13px;

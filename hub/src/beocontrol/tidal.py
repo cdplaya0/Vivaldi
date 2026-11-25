@@ -211,6 +211,7 @@ class TidalService:
         include = {
             "albums": "albums,albums.coverArt,albums.artists",
             "playlists": "playlists,playlists.coverArt",
+            "artists": "artists,artists.profileArt",
         }[kind]
         access_token = await self.access_token()
         response = await self.http_client.get(
@@ -237,6 +238,22 @@ class TidalService:
             for item in _records(payload.get("data"))
             if item.get("type") == "tracks" and item.get("id")
         ][:limit]
+
+    async def collection_tracks(self, kind: str, collection_id: str) -> list[dict[str, object]]:
+        ids = await self.collection_track_ids(kind, collection_id)
+        details = await self.tracks_by_ids(ids)
+        return [details[track_id] for track_id in ids if track_id in details]
+
+    async def artist_albums(self, artist_id: str, limit: int = 50) -> list[dict[str, object]]:
+        payload = await self._account_request(
+            "GET",
+            f"/artists/{artist_id}/relationships/albums",
+            params={
+                "countryCode": self.country_code,
+                "include": "albums,albums.coverArt,albums.artists",
+            },
+        )
+        return normalize_collection_results(payload, "albums", limit)
 
     async def track_details(self, track_id: str) -> dict[str, object]:
         payload = await self._account_request(
@@ -531,6 +548,11 @@ def normalize_collection_results(
     }
     ordered: list[dict[str, object]] = []
     for result in _records(payload.get("data")):
+        if result.get("type") == kind:
+            item = included.get((kind, str(result.get("id", ""))))
+            if item:
+                ordered.append(item)
+            continue
         relationships = result.get("relationships")
         relationship = relationships.get(kind) if isinstance(relationships, dict) else None
         for ref in _records(relationship.get("data") if isinstance(relationship, dict) else None):
@@ -547,7 +569,7 @@ def normalize_collection_results(
         relationships = item.get("relationships")
         if not isinstance(relationships, dict):
             relationships = {}
-        cover = relationships.get("coverArt")
+        cover = relationships.get("coverArt") or relationships.get("profileArt")
         cover_refs = _records(cover.get("data") if isinstance(cover, dict) else None)
         artwork = (
             included.get((str(cover_refs[0].get("type", "artworks")), str(cover_refs[0].get("id", ""))))
@@ -567,8 +589,10 @@ def normalize_collection_results(
         }
         if kind == "albums":
             entry["artist"] = _artist_names(attributes, included, relationships)
-        else:
+        elif kind == "playlists":
             entry["artist"] = str(attributes.get("description") or "")[:120]
+        else:
+            entry["artist"] = ""
         results.append(entry)
         if len(results) >= limit:
             break

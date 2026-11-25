@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vivaldi</title>
-  <link rel="stylesheet" href="/static/styles.css?v=scenes-21">
+  <link rel="stylesheet" href="/static/styles.css?v=scenes-22">
 </head>
 <body>
   <header class="site-header">
@@ -107,6 +107,7 @@
                 <label><input type="radio" name="kind" value="tracks" checked><span>Tracks</span></label>
                 <label><input type="radio" name="kind" value="albums"><span>Albums</span></label>
                 <label><input type="radio" name="kind" value="playlists"><span>Playlists</span></label>
+                <label><input type="radio" name="kind" value="artists"><span>Artists</span></label>
               </div>
             </form>
             <div id="tidal-results" class="track-results" aria-live="polite"></div>
@@ -124,6 +125,17 @@
             </div>
             <p id="queue-status" role="status"></p>
             <ol id="queue-list"></ol>
+          </div>
+        </dialog>
+        <dialog id="collection-dialog" aria-labelledby="collection-title">
+          <div class="queue-content">
+            <div class="queue-heading">
+              <h2 id="collection-title"></h2>
+              <button id="collection-close" class="outline-button" type="button">Close</button>
+            </div>
+            <div class="queue-options" id="collection-actions"></div>
+            <p id="collection-status" role="status"></p>
+            <ol id="collection-list"></ol>
           </div>
         </dialog>
         <dialog id="playlist-dialog" aria-labelledby="playlist-dialog-title">
@@ -382,6 +394,6 @@
   <script src="/static/app.js?v=scenes-2"></script>
   <script src="/static/scenes.js?v=1"></script>
   <script src="/static/hue.js?v=5"></script>
-  <script src="/static/tidal.js?v=43"></script>
+  <script src="/static/tidal.js?v=44"></script>
 </body>
 </html>

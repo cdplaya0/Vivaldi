@@ -174,6 +174,29 @@ async def test_rebuild_queue_clears_plays_first_and_resumes_position() -> None:
     speaker.seek_to_position.assert_not_awaited()
 
 
+def test_normalize_collection_results_reads_relationship_payload_and_profile_art() -> None:
+    payload = {
+        "data": [{"id": "7", "type": "artists"}],
+        "included": [
+            {
+                "id": "7",
+                "type": "artists",
+                "attributes": {"name": "Solo"},
+                "relationships": {"profileArt": {"data": [{"id": "p", "type": "artworks"}]}},
+            },
+            {
+                "id": "p",
+                "type": "artworks",
+                "attributes": {"files": [{"href": "https://img/p.jpg", "meta": {"width": 480}}]},
+            },
+        ],
+    }
+
+    [artist] = normalize_collection_results(payload, "artists")
+
+    assert artist["title"] == "Solo" and artist["artwork_url"] == "https://img/p.jpg"
+
+
 @pytest.mark.asyncio
 async def test_queue_metadata_batches_and_deduplicates_ids(tmp_path: Path) -> None:
     requests: list[httpx.Request] = []

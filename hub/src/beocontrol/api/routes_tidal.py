@@ -134,7 +134,7 @@ def create_tidal_routes(
     async def search_tidal_tracks(
         q: Annotated[str, Query(min_length=1, max_length=200)],
         limit: Annotated[int, Query(ge=1, le=50)] = 20,
-        kind: Literal["tracks", "albums", "playlists"] = "tracks",
+        kind: Literal["tracks", "albums", "playlists", "artists"] = "tracks",
     ):
         try:
             if kind == "tracks":
@@ -177,6 +177,27 @@ def create_tidal_routes(
         except Exception as exc:
             raise HTTPException(502, f"Could not start Tidal {kind[:-1]}: {exc}") from exc
         return {"speaker_id": speaker_id, "tracks": len(track_ids), "mode": mode}
+
+    @router.get("/tidal/{kind}/{collection_id}/tracks")
+    async def get_collection_tracks(
+        kind: Literal["albums", "playlists"],
+        collection_id: Annotated[str, Path(pattern=r"^[A-Za-z0-9-]{1,64}$")],
+    ):
+        try:
+            return {"tracks": await tidal.collection_tracks(kind, collection_id)}
+        except PermissionError as exc:
+            raise HTTPException(401, str(exc)) from exc
+        except (RuntimeError, httpx.HTTPError) as exc:
+            raise HTTPException(502, f"Could not load Tidal tracks: {exc}") from exc
+
+    @router.get("/tidal/artists/{artist_id}/albums")
+    async def get_artist_albums(artist_id: Annotated[str, Path(pattern=r"^\d{1,20}$")]):
+        try:
+            return {"albums": await tidal.artist_albums(artist_id)}
+        except PermissionError as exc:
+            raise HTTPException(401, str(exc)) from exc
+        except (RuntimeError, httpx.HTTPError) as exc:
+            raise HTTPException(502, f"Could not load Tidal albums: {exc}") from exc
 
     @router.get("/tidal/tracks/{track_id}/details")
     async def get_track_details(track_id: Annotated[str, Path(pattern=r"^\d+$")]):

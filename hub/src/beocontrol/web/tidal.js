@@ -1155,8 +1155,10 @@ searchForm.addEventListener("submit", async event => {
           <p>${escapeHtml(item.artist || "")}${item.artist && item.track_count ? " · " : ""}${item.track_count ? `${item.track_count} tracks` : ""}</p>
         </div>
         <div class="track-actions">
+          ${kind === "artists" ? "" : `
           <button type="button" data-collection-kind="${escapeHtml(kind)}" data-collection-id="${escapeHtml(item.id)}" data-collection-mode="play" data-collection-title="${escapeHtml(item.title)}">Play</button>
-          <button type="button" data-collection-kind="${escapeHtml(kind)}" data-collection-id="${escapeHtml(item.id)}" data-collection-mode="queue" data-collection-title="${escapeHtml(item.title)}">Queue</button>
+          <button type="button" data-collection-kind="${escapeHtml(kind)}" data-collection-id="${escapeHtml(item.id)}" data-collection-mode="queue" data-collection-title="${escapeHtml(item.title)}">Queue</button>`}
+          <button type="button" data-open-kind="${escapeHtml(kind)}" data-open-id="${escapeHtml(item.id)}" data-open-title="${escapeHtml(item.title)}">${kind === "artists" ? "Albums" : "Tracks"}</button>
         </div>
       </article>`).join("") || `<p>No ${escapeHtml(kind)} found.</p>`;
       return;
@@ -1182,6 +1184,106 @@ searchForm.addEventListener("submit", async event => {
     tracks.forEach(track => updateFavoriteButtons(track.id));
   } catch (error) {
     resultsElement.textContent = `Search failed: ${error.message}`;
+  }
+});
+
+// Album, playlist and artist detail dialog opened from search results.
+const collectionDialog = document.querySelector("#collection-dialog");
+const collectionTitle = document.querySelector("#collection-title");
+const collectionActions = document.querySelector("#collection-actions");
+const collectionStatus = document.querySelector("#collection-status");
+const collectionList = document.querySelector("#collection-list");
+let collectionTracks = [];
+let collectionBack = null;
+let collectionRequest = 0;
+
+document.querySelector("#collection-close").addEventListener("click", () => collectionDialog.close());
+
+async function openCollection(kind, id, title, back = null) {
+  const request = ++collectionRequest;
+  collectionBack = back;
+  collectionTracks = [];
+  collectionTitle.textContent = title;
+  collectionList.innerHTML = "";
+  collectionStatus.textContent = "Loading...";
+  const backButton = back
+    ? `<button type="button" data-open-back>← ${escapeHtml(back.title)}</button>`
+    : "";
+  collectionActions.innerHTML = backButton + (kind === "artists" ? "" : `
+    <button type="button" data-collection-kind="${escapeHtml(kind)}" data-collection-id="${escapeHtml(id)}" data-collection-mode="play" data-collection-title="${escapeHtml(title)}">Play all</button>
+    <button type="button" data-collection-kind="${escapeHtml(kind)}" data-collection-id="${escapeHtml(id)}" data-collection-mode="queue" data-collection-title="${escapeHtml(title)}">Queue all</button>`);
+  if (!collectionDialog.open) collectionDialog.showModal();
+  try {
+    if (kind === "artists") {
+      const {albums} = await tidalApi(`/tidal/artists/${encodeURIComponent(id)}/albums`);
+      if (request !== collectionRequest) return;
+      collectionList.innerHTML = albums.map(album => `
+        <li><strong>${escapeHtml(album.title)}</strong>
+          <span>${album.track_count ? `${album.track_count} tracks` : ""}</span>
+          <div class="queue-actions">
+            <button type="button" data-open-kind="albums" data-open-id="${escapeHtml(album.id)}" data-open-title="${escapeHtml(album.title)}" data-open-parent="${escapeHtml(id)}|${escapeHtml(title)}">Tracks</button>
+          </div></li>`).join("");
+      collectionStatus.textContent = albums.length ? "" : "No albums found.";
+      return;
+    }
+    const {tracks} = await tidalApi(`/tidal/${kind}/${encodeURIComponent(id)}/tracks`);
+    if (request !== collectionRequest) return;
+    collectionTracks = tracks;
+    collectionList.innerHTML = tracks.map((track, index) => `
+      <li><strong>${escapeHtml(track.title)}</strong>
+        <span>${escapeHtml(track.artist || "")}</span>
+        <div class="queue-actions">
+          <button type="button" data-collection-track="play" data-collection-index="${index}" aria-label="Play ${escapeHtml(track.title)} and the rest" title="Play from here">▶</button>
+          <button type="button" data-collection-track="queue" data-collection-index="${index}" aria-label="Queue ${escapeHtml(track.title)}" title="Add to queue">+</button>
+        </div></li>`).join("");
+    collectionStatus.textContent = tracks.length ? "" : "No tracks found.";
+  } catch (error) {
+    if (request === collectionRequest) collectionStatus.textContent = `Could not load: ${error.message}`;
+  }
+}
+
+collectionDialog.addEventListener("click", async event => {
+  const back = event.target.closest("[data-open-back]");
+  if (back && collectionBack) {
+    openCollection("artists", collectionBack.id, collectionBack.title);
+    return;
+  }
+  const trackButton = event.target.closest("[data-collection-track]");
+  if (!trackButton) return;
+  const token = getHubToken();
+  const speaker = speakerSelect.value;
+  if (!speaker || !token) {
+    collectionStatus.textContent = speaker
+      ? "Save the hub control token on System to play music."
+      : "Choose an online speaker first.";
+    return;
+  }
+  const index = Number(trackButton.dataset.collectionIndex);
+  const track = collectionTracks[index];
+  const play = trackButton.dataset.collectionTrack === "play";
+  trackButton.disabled = true;
+  collectionStatus.textContent = play ? "Starting..." : "Adding...";
+  try {
+    if (play) {
+      await tidalApi(`/speakers/${encodeURIComponent(speaker)}/playback/queue`, {
+        method: "PUT",
+        headers: {"Content-Type": "application/json", "X-BEO-TOKEN": token},
+        body: JSON.stringify({track_ids: collectionTracks.slice(index).map(item => item.id), resume: false})
+      });
+      setTimeout(() => loadNowPlaying(), 1500);
+    } else {
+      await tidalApi(`/speakers/${encodeURIComponent(speaker)}/playback/queue/tracks`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-BEO-TOKEN": token},
+        body: JSON.stringify({id: track.id})
+      });
+    }
+    collectionStatus.textContent = play ? `Playing ${track.title}` : `Queued ${track.title}`;
+  } catch (error) {
+    handleHubTokenError(error);
+    collectionStatus.textContent = `Could not ${play ? "play" : "queue"} ${track.title}: ${error.message}`;
+  } finally {
+    trackButton.disabled = false;
   }
 });
 
@@ -1395,6 +1497,18 @@ document.addEventListener("click", async event => {
     } finally {
       playlistAddButton.disabled = false;
     }
+    return;
+  }
+
+  const openButton = event.target.closest("[data-open-kind]");
+  if (openButton) {
+    const {openKind, openId, openTitle, openParent} = openButton.dataset;
+    let back = null;
+    if (openParent) {
+      const [parentId, ...parentTitle] = openParent.split("|");
+      back = {id: parentId, title: parentTitle.join("|")};
+    }
+    openCollection(openKind, openId, openTitle, back);
     return;
   }
 
