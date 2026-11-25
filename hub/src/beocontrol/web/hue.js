@@ -207,6 +207,84 @@ document.querySelector("#hue-scenes").addEventListener("click", async event => {
   }
 });
 
+// Live beat sync: the browser listens through the microphone, detects bass hits,
+// and asks the hub to flash the lights.
+const hueBeatToggle = document.querySelector("#hue-beat-toggle");
+const hueBeatStatus = document.querySelector("#hue-beat-status");
+const hueBeatSensitivity = document.querySelector("#hue-beat-sensitivity");
+const hueBeat = {stream: null, context: null, timer: null};
+
+hueBeatSensitivity.addEventListener("input", () => {
+  document.querySelector("#hue-beat-value").textContent = hueBeatSensitivity.value;
+});
+
+function stopHueBeat() {
+  window.clearInterval(hueBeat.timer);
+  hueBeat.stream?.getTracks().forEach(track => track.stop());
+  hueBeat.context?.close();
+  hueBeat.stream = hueBeat.context = hueBeat.timer = null;
+  hueBeatToggle.textContent = "Start beat sync (microphone)";
+  hueBeatStatus.textContent = "";
+}
+
+async function startHueBeat() {
+  const headers = hueHeaders();
+  if (!headers) return;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    hueBeatStatus.textContent = "Microphone access needs this page to be opened at http://localhost:8000 or over HTTPS.";
+    return;
+  }
+  try {
+    hueBeat.stream = await navigator.mediaDevices.getUserMedia({
+      audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}
+    });
+  } catch (error) {
+    hueBeatStatus.textContent = `Microphone unavailable: ${error.message}`;
+    return;
+  }
+  hueBeat.context = new AudioContext();
+  const analyser = hueBeat.context.createAnalyser();
+  analyser.fftSize = 1024;
+  analyser.smoothingTimeConstant = 0.2;
+  hueBeat.context.createMediaStreamSource(hueBeat.stream).connect(analyser);
+  const bins = new Uint8Array(analyser.frequencyBinCount);
+  const binHz = hueBeat.context.sampleRate / analyser.fftSize;
+  const lastBin = Math.max(2, Math.round(180 / binHz));
+  const history = [];
+  let lastBeatAt = 0;
+  let sending = false;
+  hueBeatToggle.textContent = "Stop beat sync";
+  hueBeatStatus.textContent = "Listening… keep this tab open.";
+  hueBeat.timer = window.setInterval(async () => {
+    analyser.getByteFrequencyData(bins);
+    let energy = 0;
+    for (let index = 1; index <= lastBin; index += 1) energy += bins[index];
+    energy /= lastBin;
+    history.push(energy);
+    if (history.length > 40) history.shift();
+    const average = history.reduce((sum, value) => sum + value, 0) / history.length;
+    const ratio = 1.9 - Number(hueBeatSensitivity.value) * 0.09;
+    const now = performance.now();
+    if (history.length < 10 || energy < 40 || energy < average * ratio || now - lastBeatAt < 300 || sending) return;
+    lastBeatAt = now;
+    sending = true;
+    try {
+      const result = await hueRequest("/hue/beat", "POST");
+      hueBeatStatus.textContent = result?.flashed ? "Beat!" : "Listening… keep this tab open.";
+    } catch (error) {
+      stopHueBeat();
+      hueBeatStatus.textContent = `Beat sync stopped: ${hueErrorMessage(error)}`;
+    } finally {
+      sending = false;
+    }
+  }, 25);
+}
+
+hueBeatToggle.addEventListener("click", () => {
+  if (hueBeat.stream) stopHueBeat();
+  else startHueBeat();
+});
+
 function onHueViewChanged() {
   window.clearInterval(hueRefreshTimer);
   hueRefreshTimer = null;

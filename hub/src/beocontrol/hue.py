@@ -7,6 +7,7 @@ import ipaddress
 import json
 import logging
 import re
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, Literal
@@ -21,6 +22,7 @@ POLL_SECONDS = 4.0
 MAX_ARTWORK_BYTES = 5 * 1024 * 1024
 PALETTE_SIZE = 3
 MAX_PULSE_COMMANDS_PER_SECOND = 6
+BEAT_IDLE_SECONDS = 2.0
 
 
 class HueError(Exception):
@@ -128,6 +130,8 @@ class HueService:
         self._pulse_task: asyncio.Task[None] | None = None
         self._rotate_task: asyncio.Task[None] | None = None
         self._rotation = 0
+        self._last_beat = float("-inf")
+        self._decay_task: asyncio.Task[None] | None = None
         self._transport = transport
         self._artwork_transport = artwork_transport
         self.bridge_host: str | None = None
@@ -370,6 +374,53 @@ class HueService:
             self.bpm = await self._bpm_lookup(track_id)
         return True
 
+    def _beat_active(self) -> bool:
+        return time.monotonic() - self._last_beat < BEAT_IDLE_SECONDS
+
+    async def beat(self) -> bool:
+        """Flash to the next palette color on a beat heard by a browser microphone.
+
+        Beats arrive faster than the bridge can follow, so extra ones are dropped.
+        """
+        sync = self.sync
+        if not (self.paired and sync.enabled and sync.targets and self.last_palette):
+            return False
+        now = time.monotonic()
+        min_gap = max(0.4, 2 * len(sync.targets) / MAX_PULSE_COMMANDS_PER_SECOND)
+        if now - self._last_beat < min_gap:
+            return False
+        self._last_beat = now
+        self._rotation = (self._rotation + 1) % len(self.last_palette)
+        palette = self.last_palette
+        flash = []
+        for index, target in enumerate(sync.targets):
+            x, y = rgb_to_xy(*hex_to_rgb(palette[(index + self._rotation) % len(palette)]))
+            flash.append(
+                self._bridge(
+                    "PUT",
+                    f"/{target.type}/{target.id}",
+                    {
+                        "on": {"on": True},
+                        "color": {"xy": {"x": x, "y": y}},
+                        "dimming": {"brightness": float(sync.brightness)},
+                        "dynamics": {"duration": 60},
+                    },
+                )
+            )
+        await asyncio.gather(*flash, return_exceptions=True)
+        if self._decay_task is None or self._decay_task.done():
+            self._decay_task = asyncio.create_task(self._beat_decay())
+        return True
+
+    async def _beat_decay(self) -> None:
+        await asyncio.sleep(0.15)
+        low = max(1.0, self.sync.brightness * 0.35)
+        body = {"dimming": {"brightness": low}, "dynamics": {"duration": 300}}
+        await asyncio.gather(
+            *(self._bridge("PUT", f"/{t.type}/{t.id}", body) for t in self.sync.targets),
+            return_exceptions=True,
+        )
+
     @staticmethod
     def pulse_period(bpm: float, target_count: int) -> float:
         """Seconds between brightness swells, slowed so the bridge is never flooded."""
@@ -382,6 +433,8 @@ class HueService:
         """Send one brightness swell; returns the seconds to wait before the next."""
         sync = self.sync
         if not (self.paired and sync.enabled and sync.pulse and self.bpm and self._playing):
+            return 1.0
+        if self._beat_active():
             return 1.0
         period = self.pulse_period(self.bpm, len(sync.targets))
         low = max(1.0, sync.brightness * (1 - sync.pulse_depth / 100))
@@ -414,7 +467,7 @@ class HueService:
         if not (
             self.paired and sync.enabled and sync.rotate and self._playing
             and len(self.last_palette) > 1
-        ):
+        ) or self._beat_active():
             return 1.0
         self._rotation = (self._rotation + 1) % len(self.last_palette)
         await self.apply_palette(self.last_palette, min(sync.rotate_seconds * 1000, 10000))

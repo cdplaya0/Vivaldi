@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 from pathlib import Path
@@ -241,6 +242,37 @@ async def test_rotate_shifts_palette_across_lights_with_slow_fade(tmp_path: Path
     assert puts[0]["dynamics"]["duration"] == 10000
     paths = list(first)
     assert first[paths[1]] == second[paths[0]] and first != second
+
+
+@pytest.mark.asyncio
+async def test_beat_flashes_next_color_then_decays_and_rate_limits(tmp_path: Path) -> None:
+    puts: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        puts.append(json.loads(request.content))
+        return httpx.Response(200, json={"errors": []})
+
+    service = make_service(tmp_path, handler)
+    service.configure_sync(
+        SyncConfig(
+            enabled=True,
+            speaker_id="speaker-1",
+            brightness=80,
+            rotate=True,
+            targets=[SyncTarget(type="light", id="l1")],
+        )
+    )
+    assert not await service.beat()
+
+    service.last_palette = ["#ff0000", "#00ff00"]
+    assert await service.beat()
+    assert not await service.beat()
+    await asyncio.sleep(0.4)
+
+    assert puts[0]["dimming"]["brightness"] == 80.0 and puts[0]["dynamics"]["duration"] == 60
+    assert puts[1]["dimming"]["brightness"] == 28.0 and "color" not in puts[1]
+    service._playing = True
+    assert await service.rotate_once() == 1.0 and len(puts) == 2
 
 
 @pytest.mark.asyncio

@@ -86,6 +86,11 @@ def create_hue_routes(hue: HueService, token: str) -> APIRouter:
             raise HTTPException(422, "Nothing is playing with album art to sync")
         return {"palette": hue.last_palette, "track": hue.last_track, "error": hue.last_error}
 
+    @router.post("/beat")
+    async def beat(x_beo_token: Annotated[str | None, Header()] = None):
+        require_token(x_beo_token)
+        return {"flashed": await hue.beat()}
+
     @router.post("/scenes/{scene_id}/activate")
     async def activate_scene(scene_id: str, x_beo_token: Annotated[str | None, Header()] = None):
         require_token(x_beo_token)

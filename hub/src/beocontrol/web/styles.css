@@ -2606,6 +2606,18 @@ body[data-view="lights"] .site-header .connection-status {
   text-transform: uppercase;
 }
 
+.hue-beat {
+  display: grid;
+  gap: 10px;
+}
+
+.hue-beat button {
+  justify-self: start;
+  min-height: 44px;
+  padding: 0 18px;
+  cursor: pointer;
+}
+
 .hue-now {
   display: flex;
   align-items: center;
