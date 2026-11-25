@@ -2648,6 +2648,27 @@ body[data-view="lights"] .site-header .connection-status {
   min-height: 34px;
 }
 
+.hue-schedule-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.hue-days {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.8rem;
+}
+
+.hue-days label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
 .hue-palette {
   display: flex;
   gap: 8px;

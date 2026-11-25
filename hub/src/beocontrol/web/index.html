@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vivaldi</title>
-  <link rel="stylesheet" href="/static/styles.css?v=scenes-22">
+  <link rel="stylesheet" href="/static/styles.css?v=scenes-23">
 </head>
 <body>
   <header class="site-header">
@@ -380,6 +380,19 @@
                 <button type="button" class="outline-button" id="hue-disconnect">Disconnect bridge</button>
               </div>
             </form>
+            <h2>Scene triggers</h2>
+            <form id="hue-triggers" class="scene-form">
+              <label>When music stops, activate
+                <select name="stop_scene"></select></label>
+              <label>after <output id="hue-stop-delay-value">2 min</output>
+                <input name="stop_delay" type="range" min="10" max="1800" step="10" value="120"></label>
+              <fieldset id="hue-schedule"><legend>Daily schedule</legend></fieldset>
+              <div class="scene-toolbar">
+                <button type="button" class="outline-button" id="hue-schedule-add">Add time</button>
+                <button type="submit" class="outline-button">Save triggers</button>
+              </div>
+              <p id="hue-trigger-status" role="status"></p>
+            </form>
             <h2>Hue scenes</h2>
             <div id="hue-scenes" class="scene-list"></div>
           </div>
@@ -393,7 +406,7 @@
   </footer>
   <script src="/static/app.js?v=scenes-2"></script>
   <script src="/static/scenes.js?v=1"></script>
-  <script src="/static/hue.js?v=5"></script>
+  <script src="/static/hue.js?v=6"></script>
   <script src="/static/tidal.js?v=44"></script>
 </body>
 </html>

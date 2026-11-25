@@ -112,7 +112,12 @@ speaker and sets the chosen lights to colors extracted from the playing track's
 album art whenever the track changes. Hue scenes can be activated from the same
 page. Changes require the hub control token saved on the System page.
 
-Roadmap: tempo-aware pulsing (level 2) and live beat sync.
+Optional extras: color rotation with fades, pulsing, microphone beat sync
+(needs `localhost` or HTTPS), and **Scene triggers** that activate a Hue scene
+when music has stopped for a chosen delay or at scheduled times and weekdays.
+
+The Up Next dialog can move, remove and jump to tracks (the hub rebuilds the
+Tidal queue), and albums, playlists and artists open detail pages from search.
 
 ## Tests
 

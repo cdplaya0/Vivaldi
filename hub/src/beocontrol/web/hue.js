@@ -7,6 +7,12 @@ const huePalette = document.querySelector("#hue-palette");
 const hueTrack = document.querySelector("#hue-track");
 let hueRefreshTimer = null;
 let hueFormDirty = false;
+let hueTriggersDirty = false;
+let hueSceneOptions = [];
+const hueTriggers = document.querySelector("#hue-triggers");
+const hueSchedule = document.querySelector("#hue-schedule");
+const hueTriggerStatus = document.querySelector("#hue-trigger-status");
+const HUE_DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function hueHeaders() {
   const token = requireHubToken(hueStatus);
@@ -59,6 +65,93 @@ function renderHueTargets(resources, selected) {
     items.length ? `<p class="hue-group">${title}</p>${items.join("")}` : "").join("");
 }
 
+function hueSceneSelectOptions(selectedId) {
+  return hueSceneOptions.map(scene => `
+    <option value="${escapeMarkup(scene.id)}" data-name="${escapeMarkup(scene.name)}"
+      ${scene.id === selectedId ? "selected" : ""}>
+      ${escapeMarkup(scene.group_name ? `${scene.name} (${scene.group_name})` : scene.name)}
+    </option>`).join("");
+}
+
+function hueScheduleRow(entry) {
+  const days = entry.days || [0, 1, 2, 3, 4, 5, 6];
+  return `
+    <div class="hue-schedule-row">
+      <input type="time" value="${escapeMarkup(entry.time || "18:00")}" required aria-label="Time">
+      <select aria-label="Scene">${hueSceneSelectOptions(entry.scene_id)}</select>
+      <span class="hue-days">${HUE_DAY_LABELS.map((label, day) => `
+        <label><input type="checkbox" value="${day}" ${days.includes(day) ? "checked" : ""}><span>${label}</span></label>`).join("")}
+      </span>
+      <button type="button" class="outline-button" data-hue-schedule-remove>Remove</button>
+    </div>`;
+}
+
+function renderHueTriggers(scenes, triggers) {
+  hueSceneOptions = scenes;
+  hueTriggers.elements.stop_scene.innerHTML =
+    `<option value="">Do nothing</option>${hueSceneSelectOptions(triggers.stop_scene_id)}`;
+  hueTriggers.elements.stop_delay.value = triggers.stop_delay_seconds;
+  hueSchedule.innerHTML = `<legend>Daily schedule</legend>${triggers.schedule.map(hueScheduleRow).join("")}`;
+  updateHueTriggerLabels();
+  hueTriggerStatus.textContent = triggers.last_trigger ? "" : hueTriggerStatus.textContent;
+}
+
+function updateHueTriggerLabels() {
+  const seconds = Number(hueTriggers.elements.stop_delay.value);
+  document.querySelector("#hue-stop-delay-value").textContent =
+    seconds >= 60 ? `${Math.round(seconds / 6) / 10} min` : `${seconds} s`;
+}
+
+function hueTriggersPayload() {
+  const stop = hueTriggers.elements.stop_scene;
+  return {
+    stop_scene_id: stop.value || null,
+    stop_scene_name: stop.selectedOptions[0]?.dataset.name || "",
+    stop_delay_seconds: Number(hueTriggers.elements.stop_delay.value),
+    schedule: [...hueSchedule.querySelectorAll(".hue-schedule-row")].map(row => {
+      const select = row.querySelector("select");
+      return {
+        time: row.querySelector("input[type=time]").value,
+        scene_id: select.value,
+        scene_name: select.selectedOptions[0]?.dataset.name || "",
+        days: [...row.querySelectorAll(".hue-days input:checked")].map(box => Number(box.value))
+      };
+    }).filter(entry => entry.scene_id)
+  };
+}
+
+hueTriggers.addEventListener("input", () => {
+  hueTriggersDirty = true;
+  updateHueTriggerLabels();
+});
+
+document.querySelector("#hue-schedule-add").addEventListener("click", () => {
+  if (!hueSceneOptions.length) {
+    hueTriggerStatus.textContent = "No Hue scenes found. Create them in the Hue app.";
+    return;
+  }
+  hueSchedule.insertAdjacentHTML("beforeend", hueScheduleRow({}));
+  hueTriggersDirty = true;
+});
+
+hueSchedule.addEventListener("click", event => {
+  const remove = event.target.closest("[data-hue-schedule-remove]");
+  if (!remove) return;
+  remove.closest(".hue-schedule-row").remove();
+  hueTriggersDirty = true;
+});
+
+hueTriggers.addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    await hueRequest("/hue/triggers", "PUT", hueTriggersPayload());
+    hueTriggersDirty = false;
+    hueTriggerStatus.textContent = "Triggers saved.";
+  } catch (error) {
+    hueTriggerStatus.textContent = `Could not save triggers: ${hueErrorMessage(error)}`;
+  }
+});
+
 function renderHueScenes(scenes) {
   document.querySelector("#hue-scenes").innerHTML = scenes.map(scene => `
     <article class="card">
@@ -104,6 +197,7 @@ async function loadHue({full = true} = {}) {
     updateHueSliderLabels();
     renderHueTargets(resources, status.sync.targets);
     renderHueScenes(resources.scenes);
+    if (!hueTriggersDirty) renderHueTriggers(resources.scenes, status.triggers);
     hueStatus.textContent = `Connected to bridge ${status.bridge_host}`;
   } catch (error) {
     hueStatus.textContent = `Could not load Hue: ${hueErrorMessage(error)}`;

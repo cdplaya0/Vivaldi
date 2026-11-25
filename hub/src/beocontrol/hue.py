@@ -9,6 +9,7 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -49,6 +50,20 @@ class SyncConfig(BaseModel):
     pulse_depth: int = Field(default=40, ge=10, le=80)
     rotate: bool = False
     rotate_seconds: int = Field(default=20, ge=4, le=300)
+
+
+class ScheduleEntry(BaseModel):
+    time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    scene_id: str = Field(min_length=1, max_length=64)
+    scene_name: str = Field(default="", max_length=100)
+    days: list[int] = Field(default_factory=lambda: list(range(7)), max_length=7)
+
+
+class TriggerConfig(BaseModel):
+    stop_scene_id: str | None = Field(default=None, max_length=64)
+    stop_scene_name: str = Field(default="", max_length=100)
+    stop_delay_seconds: int = Field(default=120, ge=10, le=3600)
+    schedule: list[ScheduleEntry] = Field(default_factory=list, max_length=10)
 
 
 def rgb_to_xy(red: int, green: int, blue: int) -> tuple[float, float]:
@@ -137,6 +152,12 @@ class HueService:
         self.bridge_host: str | None = None
         self.app_key: str | None = None
         self.sync = SyncConfig()
+        self.triggers = TriggerConfig()
+        self._was_playing = False
+        self._stopped_at: float | None = None
+        self._stop_fired = False
+        self._schedule_fired: set[str] = set()
+        self.last_trigger: str | None = None
         self.last_palette: list[str] = []
         self.last_track: str | None = None
         self.last_error: str | None = None
@@ -157,6 +178,7 @@ class HueService:
             self.bridge_host = data.get("bridge_host")
             self.app_key = data.get("app_key")
             self.sync = SyncConfig.model_validate(data.get("sync") or {})
+            self.triggers = TriggerConfig.model_validate(data.get("triggers") or {})
         except (OSError, ValueError):
             logger.warning("Ignoring unreadable Hue state file %s", self.state_file)
 
@@ -166,6 +188,7 @@ class HueService:
             "bridge_host": self.bridge_host,
             "app_key": self.app_key,
             "sync": self.sync.model_dump(),
+            "triggers": self.triggers.model_dump(),
         }
         temporary = self.state_file.with_suffix(".tmp")
         temporary.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -232,6 +255,7 @@ class HueService:
         self.bridge_host = None
         self.app_key = None
         self.sync = SyncConfig()
+        self.triggers = TriggerConfig()
         self.last_palette = []
         self._last_key = None
         self._save()
@@ -294,6 +318,61 @@ class HueService:
 
     async def activate_scene(self, scene_id: str) -> None:
         await self._bridge("PUT", f"/scene/{scene_id}", {"recall": {"action": "active"}})
+
+    def configure_triggers(self, config: TriggerConfig) -> None:
+        self.triggers = config
+        self._stop_fired = False
+        self._schedule_fired.clear()
+        self._save()
+
+    async def check_triggers(self, now: datetime | None = None) -> list[str]:
+        """Run due scene triggers; returns the scene ids it activated."""
+        if not self.paired:
+            return []
+        triggers = self.triggers
+        fired: list[str] = []
+        moment = now or datetime.now()
+        stamp = moment.strftime("%Y-%m-%d")
+        self._schedule_fired = {key for key in self._schedule_fired if key.startswith(stamp)}
+        for entry in triggers.schedule:
+            key = f"{stamp}|{entry.time}|{entry.scene_id}"
+            if (
+                moment.weekday() in entry.days
+                and moment.strftime("%H:%M") == entry.time
+                and key not in self._schedule_fired
+            ):
+                self._schedule_fired.add(key)
+                fired.append(entry.scene_id)
+                self.last_trigger = f"{entry.scene_name or 'Scene'} at {entry.time}"
+
+        if triggers.stop_scene_id and self.sync.speaker_id:
+            if not self.sync.enabled:
+                speaker = self.get_speaker(self.sync.speaker_id)
+                if speaker is not None:
+                    playing = await speaker.tidal_now_playing()
+                    self._playing = bool(
+                        re.fullmatch(
+                            r"play|playing|started|buffering",
+                            str(playing.get("state", "")),
+                            re.IGNORECASE,
+                        )
+                    )
+            if self._playing:
+                self._was_playing = True
+                self._stopped_at = None
+                self._stop_fired = False
+            elif self._was_playing and not self._stop_fired:
+                if self._stopped_at is None:
+                    self._stopped_at = time.monotonic()
+                elif time.monotonic() - self._stopped_at >= triggers.stop_delay_seconds:
+                    self._stop_fired = True
+                    self._was_playing = False
+                    fired.append(triggers.stop_scene_id)
+                    self.last_trigger = f"{triggers.stop_scene_name or 'Scene'} after music stopped"
+
+        for scene_id in fired:
+            await self.activate_scene(scene_id)
+        return fired
 
     def configure_sync(self, config: SyncConfig) -> None:
         self.sync = config
@@ -493,6 +572,13 @@ class HueService:
             except Exception as exc:  # noqa: BLE001 - keep the background loop alive
                 self.last_error = str(exc)
                 logger.debug("Hue sync tick failed: %s", exc)
+            try:
+                await self.check_triggers()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - keep the background loop alive
+                self.last_error = str(exc)
+                logger.debug("Hue trigger tick failed: %s", exc)
             await asyncio.sleep(POLL_SECONDS)
 
     def start(self) -> None:

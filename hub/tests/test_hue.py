@@ -13,8 +13,10 @@ from beocontrol.hue import (
     HueError,
     HuePairingError,
     HueService,
+    ScheduleEntry,
     SyncConfig,
     SyncTarget,
+    TriggerConfig,
     extract_palette,
     rgb_to_xy,
 )
@@ -295,3 +297,37 @@ async def test_bpm_lookup_uses_isrc_and_caches_including_misses(tmp_path: Path) 
     assert await lookup("1") == 110.25 and await lookup("2") is None
     assert len(calls) == 2
     assert await BpmLookup(isrc, tmp_path / "bpm.json")("1") == 110.25
+
+@pytest.mark.asyncio
+async def test_triggers_fire_schedule_once_and_stop_scene_after_delay(tmp_path: Path) -> None:
+    from datetime import datetime
+
+    puts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        puts.append(request.url.path)
+        return httpx.Response(200, json={"errors": []})
+
+    speaker = FakeSpeaker()
+    service = make_service(tmp_path, handler, speaker)
+    service.configure_sync(SyncConfig(enabled=False, speaker_id="speaker-1"))
+    service.configure_triggers(
+        TriggerConfig(
+            stop_scene_id="stop1",
+            stop_delay_seconds=10,
+            schedule=[ScheduleEntry(time="18:30", scene_id="eve", days=[0])],
+        )
+    )
+    monday = datetime(2026, 1, 5, 18, 30)
+    assert await service.check_triggers(monday) == ["eve"]
+    assert await service.check_triggers(monday) == []
+    assert await service.check_triggers(datetime(2026, 1, 6, 18, 30)) == []
+
+    speaker.track = {**speaker.track, "state": "play"}
+    await service.check_triggers(datetime(2026, 1, 6, 9, 0))
+    speaker.track = {**speaker.track, "state": "pause"}
+    assert await service.check_triggers(datetime(2026, 1, 6, 9, 1)) == []
+    service._stopped_at -= 11
+    assert await service.check_triggers(datetime(2026, 1, 6, 9, 2)) == ["stop1"]
+    assert await service.check_triggers(datetime(2026, 1, 6, 9, 3)) == []
+    assert puts.count("/clip/v2/resource/scene/eve") == 1

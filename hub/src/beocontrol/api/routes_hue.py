@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel
 
-from ..hue import HueError, HuePairingError, HueService, SyncConfig
+from ..hue import HueError, HuePairingError, HueService, SyncConfig, TriggerConfig
 
 
 class PairRequest(BaseModel):
@@ -34,6 +34,8 @@ def create_hue_routes(hue: HueService, token: str) -> APIRouter:
             "last_palette": hue.last_palette,
             "last_track": hue.last_track,
             "bpm": hue.bpm,
+            "triggers": hue.triggers.model_dump(),
+            "last_trigger": hue.last_trigger,
             "last_error": hue.last_error,
         }
 
@@ -85,6 +87,18 @@ def create_hue_routes(hue: HueService, token: str) -> APIRouter:
         if not applied:
             raise HTTPException(422, "Nothing is playing with album art to sync")
         return {"palette": hue.last_palette, "track": hue.last_track, "error": hue.last_error}
+
+    @router.put("/triggers")
+    async def configure_triggers(
+        config: TriggerConfig, x_beo_token: Annotated[str | None, Header()] = None
+    ):
+        require_token(x_beo_token)
+        if not hue.paired:
+            raise HTTPException(409, "Connect a Hue Bridge first")
+        if config.stop_scene_id and not hue.sync.speaker_id:
+            raise HTTPException(422, "Save light sync with a speaker first")
+        hue.configure_triggers(config)
+        return hue.triggers
 
     @router.post("/beat")
     async def beat(x_beo_token: Annotated[str | None, Header()] = None):
