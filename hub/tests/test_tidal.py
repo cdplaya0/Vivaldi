@@ -152,6 +152,29 @@ async def test_queue_add_does_not_start_track_and_shuffle_preserves_other_settin
 
 
 @pytest.mark.asyncio
+async def test_rebuild_queue_clears_plays_first_and_resumes_position() -> None:
+    speaker = MozartSpeaker("speaker-1", "127.0.0.1")
+    speaker.client.post_clear_queue = AsyncMock()
+    speaker.client.add_to_queue = AsyncMock()
+    speaker.seek_to_position = AsyncMock()
+    speaker.tidal_now_playing = AsyncMock(
+        return_value={"source_internal_id": "1", "position_ms": 42000}
+    )
+
+    await speaker.rebuild_tidal_queue(["1", "3"], resume=True)
+
+    items = [call.args[0] for call in speaker.client.add_to_queue.await_args_list]
+    assert [item.uri for item in items] == ["1", "3"]
+    assert items[0].start_now_from_position == 0 and items[1].start_now_from_position is None
+    speaker.client.post_clear_queue.assert_awaited_once()
+    speaker.seek_to_position.assert_awaited_once_with(42000)
+
+    speaker.seek_to_position.reset_mock()
+    await speaker.rebuild_tidal_queue(["9", "1"], resume=False)
+    speaker.seek_to_position.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_queue_metadata_batches_and_deduplicates_ids(tmp_path: Path) -> None:
     requests: list[httpx.Request] = []
 

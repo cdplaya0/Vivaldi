@@ -45,6 +45,11 @@ class QueueTrackRequest(BaseModel):
     id: str = Field(pattern=r"^\d+$")
 
 
+class RebuildQueueRequest(BaseModel):
+    track_ids: list[Annotated[str, Field(pattern=r"^\d+$")]] = Field(min_length=1, max_length=100)
+    resume: bool = False
+
+
 class PlaylistRequest(BaseModel):
     name: str = Field(min_length=1, max_length=250)
     description: str = Field(default="", max_length=500)
@@ -365,6 +370,19 @@ def create_tidal_routes(
         return {
             "speaker_id": speaker_id,
             "current_found": current_index is not None,
+            "current_track_id": (
+                items[current_index].source_internal_id if current_index is not None else None
+            ),
+            "editable": (
+                current_index is not None
+                and not truncated
+                and len(upcoming) <= len(shown)
+                and all(
+                    item.source.lower() == "tidal"
+                    and (item.source_internal_id or "").isdigit()
+                    for item in [items[current_index], *upcoming]
+                )
+            ),
             "truncated": truncated or len(upcoming) > len(shown),
             "items": [
                 {
@@ -400,6 +418,22 @@ def create_tidal_routes(
         except Exception as exc:
             raise HTTPException(502, f"Could not change queue settings: {exc}") from exc
         return {"speaker_id": speaker_id, "repeat": settings.repeat, "shuffle": settings.shuffle}
+
+    @router.put("/speakers/{speaker_id}/playback/queue")
+    async def rebuild_queue(
+        speaker_id: str,
+        request: RebuildQueueRequest,
+        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
+    ):
+        require_token(x_beo_token)
+        speaker = speakers.get(speaker_id)
+        if speaker is None:
+            raise HTTPException(404, "Speaker not found")
+        try:
+            await speaker.rebuild_tidal_queue(request.track_ids, request.resume)
+        except Exception as exc:
+            raise HTTPException(502, f"Could not rebuild speaker queue: {exc}") from exc
+        return {"speaker_id": speaker_id, "tracks": len(request.track_ids)}
 
     @router.post("/speakers/{speaker_id}/playback/queue/tracks")
     async def enqueue_track(

@@ -196,6 +196,26 @@ class MozartSpeaker:
         await self.client.add_to_queue(item)
         self.status.source = "tidal"
 
+    async def rebuild_tidal_queue(self, track_ids: list[str], resume: bool) -> None:
+        """Replace the queue: the speaker can only clear and add, so edits rebuild it.
+
+        The first track starts immediately; with resume, it is seeked back to where
+        the same track was playing before the rebuild.
+        """
+        position_ms: int | None = None
+        if resume:
+            state = await self.tidal_now_playing()
+            if state.get("source_internal_id") == track_ids[0]:
+                position = state.get("position_ms")
+                position_ms = position if isinstance(position, int) else None
+        await self.client.post_clear_queue(_request_timeout=STATUS_REQUEST_TIMEOUT_SECONDS)
+        await self.play_tidal_track({"id": track_ids[0]})
+        for track_id in track_ids[1:]:
+            await self.enqueue_tidal_track(track_id)
+        if position_ms:
+            await asyncio.sleep(1)
+            await self.seek_to_position(position_ms)
+
     async def tidal_now_playing(self) -> dict[str, object]:
         product = await self.client.get_product_state()
         playback = product.playback
