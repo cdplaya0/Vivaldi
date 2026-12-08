@@ -6,6 +6,8 @@ This project is not affiliated with Bang & Olufsen. "Bang & Olufsen" and "Mozart
 
 ---
 
+**Status:** The hub (scenes, speaker control and discovery, Tidal, Philips Hue light sync and scene triggers) is implemented. The Android app is discovery-only so far. Phase 0 findings, Syncthing sync, global hotkeys, themes and suggestions are not done. The checkboxes below track those phases and the README describes current behavior.
+
 ## 1. Goals
 
 - Control one or more Mozart-platform speakers from a computer and an Android phone.
@@ -16,7 +18,7 @@ This project is not affiliated with Bang & Olufsen. "Bang & Olufsen" and "Mozart
 
 ## 2. Non-goals (for now)
 
-- Full Tidal browsing or playback control inside this app (see section 8).
+- Browsing Tidal beyond search, detail pages and playback control (Tidal search, detail pages, Up Next and playback are implemented; see section 7, Phase 4).
 - Public distribution or App Store / Play Store release.
 - Support for speakers outside the official Mozart API list.
 - Internet-facing access. The hub is LAN-only.
@@ -67,22 +69,27 @@ Decisions:
 ```
 beosound-control/
 ├── README.md
-├── PLAN.md                    # this file
+├── beosound-control-plan.md   # this file
 ├── hub/                       # Python service
 │   ├── pyproject.toml
 │   ├── src/beocontrol/
 │   │   ├── __init__.py
 │   │   ├── config.py          # settings, speaker IPs, token
-│   │   ├── speakers.py        # discovery, connection, state cache
-│   │   ├── events.py          # WebSocket listener
+│   │   ├── speakers.py        # connection, state cache, queue access
+│   │   ├── discovery.py       # speaker discovery
+│   │   ├── tidal.py           # Tidal OAuth, search, catalog
+│   │   ├── hue.py             # Philips Hue sync and scene triggers
+│   │   ├── bpm.py             # beat/BPM data
 │   │   ├── scenes/
 │   │   │   ├── models.py      # Scene, SceneAction (pydantic)
 │   │   │   ├── store.py       # load/save scenes.json
 │   │   │   └── apply.py       # apply scene, per-speaker results
 │   │   ├── api/
 │   │   │   ├── routes_speakers.py
-│   │   │   └── routes_scenes.py
-│   │   └── web/               # static UI (HTML/JS or small SPA)
+│   │   │   ├── routes_scenes.py
+│   │   │   ├── routes_tidal.py
+│   │   │   └── routes_hue.py
+│   │   └── web/               # static UI (index.html, app.js, scenes.js, tidal.js, hue.js)
 │   ├── tests/
 │   └── scripts/
 │       └── phase0_check.py    # discovery + state + Tidal source check
@@ -90,7 +97,7 @@ beosound-control/
 │   ├── app/
 │   └── api-client/            # generated from OpenAPI spec
 ├── spec/
-│   └── mozart-api/            # pinned copy of the OpenAPI YAML
+│   └── mozart-api/            # planned: pinned copy of the OpenAPI YAML (not yet added)
 ├── data/
 │   └── scenes.json            # example / local data (gitignored in real use)
 └── .vscode/
@@ -193,11 +200,11 @@ Each phase ends with something runnable. Check items off as you go.
 
 ### Phase 4: Tidal (research, then about 2 weeks)
 
-- [ ] Register an official Tidal API client and configure its client ID for OAuth PKCE.
-- [ ] Search the Tidal catalog from the hub using the official API and display track metadata/artwork.
-- [ ] Select a track and enqueue/play it through the Mozart Tidal source.
-- [ ] Add current-track artwork and standard play, pause, next, previous, and stop controls.
-- [ ] Store access/refresh tokens locally; never store the user's Tidal password.
+- [x] Register an official Tidal API client and configure its client ID for OAuth PKCE.
+- [x] Search the Tidal catalog from the hub using the official API and display track metadata/artwork.
+- [x] Select a track and enqueue/play it through the Mozart Tidal source.
+- [x] Add current-track artwork and standard play, pause, next, previous, and stop controls.
+- [x] Store access/refresh tokens locally; never store the user's Tidal password.
 - [ ] Verify OAuth, search, artwork, and playback on the Balance; document remaining API limitations in `docs/tidal.md`.
 
 **Exit criteria:** Documented and tested baseline. Stretch goal is optional.
@@ -290,7 +297,7 @@ BEO_SCENES_FILE=../data/scenes.json
 
 ## 11. Open questions
 
-- [ ] Does the Balance's queue API reliably support direct Tidal track selection and queue ordering?
+- [ ] Does the Balance's queue API support native per-item queue edits? Today the hub rebuilds the Tidal queue (up to 100 tracks) for Up Next edits; selecting Tidal tracks directly works.
 - [ ] Should the Android app talk to the speaker directly, or always go through the hub when it's reachable?
 - [ ] Which scene fields are worth supporting beyond volume and source (balance, sound presets, grouping)?
 - [ ] Do you want an always-on hub (Raspberry Pi, NAS) so phone control works while the computer is off?

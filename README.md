@@ -89,8 +89,10 @@ sets repeat to none. Other queue settings are preserved.
 **Up Next** shows the selected speaker's queue, with shuffle and repeat-all
 controls. Search results can be added to that queue; Next and Previous follow
 the speaker's queue rather than the browser's search results. The list shows
-up to 50 entries and reports when it is incomplete. Individual queue removal
-and reordering are not currently available.
+up to 50 upcoming entries and reports when it is incomplete. The Up Next dialog
+can move, remove and jump to tracks only when the whole queue is visible, every
+entry is a Tidal track and the queue was read completely; the hub does this by
+rebuilding the speaker's Tidal queue, as the speaker has no per-item edit call.
 **Swipe mode** shows the current track and neighboring queue entries with artwork.
 Swipe left to play the next track or right to play the previous track. Shuffle
 and repeat can change the actual playback order.
@@ -116,8 +118,7 @@ Optional extras: color rotation with fades, pulsing, microphone beat sync
 (needs `localhost` or HTTPS), and **Scene triggers** that activate a Hue scene
 when music has stopped for a chosen delay or at scheduled times and weekdays.
 
-The Up Next dialog can move, remove and jump to tracks (the hub rebuilds the
-Tidal queue), and albums, playlists and artists open detail pages from search.
+Albums, playlists and artists open detail pages from search.
 
 ## Tests
 
