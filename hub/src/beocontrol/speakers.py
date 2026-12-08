@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +19,10 @@ from mozart_api.models import (
     VolumeLevel,
 )
 from pydantic import BaseModel, Field
+
+from .errors import UPSTREAM_ERRORS
+
+logger = logging.getLogger(__name__)
 
 STATUS_REQUEST_TIMEOUT_SECONDS = 5.0
 QUEUE_READ_LIMIT = 1000
@@ -90,7 +95,8 @@ class MozartSpeaker:
             playback = getattr(product, "playback", None)
             source = getattr(playback, "source", None)
             self.status.source = getattr(source, "id", None)
-        except Exception:  # noqa: BLE001 - refresh records any connection/API failure as offline
+        except UPSTREAM_ERRORS:
+            logger.debug("Speaker %s refresh failed; marking offline", self.speaker_id, exc_info=True)
             self.status.online = False
         return self.status
 

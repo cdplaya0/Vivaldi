@@ -1,8 +1,9 @@
-from typing import Annotated
+import logging
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from ..errors import UPSTREAM_ERRORS
 from ..hue import HueError, HuePairingError, HueService, SyncConfig, TriggerConfig
 
 
@@ -10,12 +11,15 @@ class PairRequest(BaseModel):
     host: str
 
 
+from .auth import create_token_dependency
+
+logger = logging.getLogger(__name__)
+
+
 def create_hue_routes(hue: HueService, token: str) -> APIRouter:
     router = APIRouter(prefix="/hue", tags=["hue"])
 
-    def require_token(supplied: str | None) -> None:
-        if not token or supplied != token:
-            raise HTTPException(401, "Invalid API token")
+    require_token = create_token_dependency(token)
 
     async def bridge_call(operation):
         try:
@@ -43,15 +47,15 @@ def create_hue_routes(hue: HueService, token: str) -> APIRouter:
     async def discover():
         return await bridge_call(hue.discover())
 
-    @router.post("/pair")
-    async def pair(request: PairRequest, x_beo_token: Annotated[str | None, Header()] = None):
-        require_token(x_beo_token)
+    @router.post("/pair", dependencies=[Depends(require_token)])
+    async def pair(
+        request: PairRequest,
+    ):
         await bridge_call(hue.pair(request.host))
         return {"paired": True, "bridge_host": hue.bridge_host}
 
-    @router.delete("/pair")
-    async def unpair(x_beo_token: Annotated[str | None, Header()] = None):
-        require_token(x_beo_token)
+    @router.delete("/pair", dependencies=[Depends(require_token)])
+    async def unpair():
         hue.unpair()
         return {"paired": False}
 
@@ -59,11 +63,10 @@ def create_hue_routes(hue: HueService, token: str) -> APIRouter:
     async def resources():
         return await bridge_call(hue.resources())
 
-    @router.put("/sync")
+    @router.put("/sync", dependencies=[Depends(require_token)])
     async def configure_sync(
-        config: SyncConfig, x_beo_token: Annotated[str | None, Header()] = None
+        config: SyncConfig,
     ):
-        require_token(x_beo_token)
         if not hue.paired:
             raise HTTPException(409, "Connect a Hue Bridge first")
         if config.enabled and (not config.speaker_id or not config.targets):
@@ -71,9 +74,8 @@ def create_hue_routes(hue: HueService, token: str) -> APIRouter:
         hue.configure_sync(config)
         return hue.sync
 
-    @router.post("/sync/apply")
-    async def apply_now(x_beo_token: Annotated[str | None, Header()] = None):
-        require_token(x_beo_token)
+    @router.post("/sync/apply", dependencies=[Depends(require_token)])
+    async def apply_now():
         if not hue.paired:
             raise HTTPException(409, "Connect a Hue Bridge first")
         if not hue.sync.speaker_id or not hue.sync.targets:
@@ -82,17 +84,17 @@ def create_hue_routes(hue: HueService, token: str) -> APIRouter:
             applied = await bridge_call(hue.sync_once(force=True))
         except HTTPException:
             raise
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not sync lights", exc_info=True)
             raise HTTPException(502, f"Could not sync lights: {exc}") from exc
         if not applied:
             raise HTTPException(422, "Nothing is playing with album art to sync")
         return {"palette": hue.last_palette, "track": hue.last_track, "error": hue.last_error}
 
-    @router.put("/triggers")
+    @router.put("/triggers", dependencies=[Depends(require_token)])
     async def configure_triggers(
-        config: TriggerConfig, x_beo_token: Annotated[str | None, Header()] = None
+        config: TriggerConfig,
     ):
-        require_token(x_beo_token)
         if not hue.paired:
             raise HTTPException(409, "Connect a Hue Bridge first")
         if config.stop_scene_id and not hue.sync.speaker_id:
@@ -100,14 +102,14 @@ def create_hue_routes(hue: HueService, token: str) -> APIRouter:
         hue.configure_triggers(config)
         return hue.triggers
 
-    @router.post("/beat")
-    async def beat(x_beo_token: Annotated[str | None, Header()] = None):
-        require_token(x_beo_token)
+    @router.post("/beat", dependencies=[Depends(require_token)])
+    async def beat():
         return {"flashed": await hue.beat()}
 
-    @router.post("/scenes/{scene_id}/activate")
-    async def activate_scene(scene_id: str, x_beo_token: Annotated[str | None, Header()] = None):
-        require_token(x_beo_token)
+    @router.post("/scenes/{scene_id}/activate", dependencies=[Depends(require_token)])
+    async def activate_scene(
+        scene_id: str,
+    ):
         await bridge_call(hue.activate_scene(scene_id))
         return {"activated": scene_id}
 

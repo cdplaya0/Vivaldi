@@ -1,16 +1,20 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable
 from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field, HttpUrl, StrictBool, model_validator
 
+from ..errors import UPSTREAM_ERRORS
 from ..speakers import SpeakerManager, SpeakerQueueItem, playback_artwork_url
 from ..tidal import TidalService
+
+logger = logging.getLogger(__name__)
 
 
 class TidalTrackSelection(BaseModel):
@@ -55,6 +59,9 @@ class PlaylistRequest(BaseModel):
     description: str = Field(default="", max_length=500)
 
 
+from .auth import create_token_dependency
+
+
 def create_tidal_routes(
     tidal: TidalService,
     speakers: SpeakerManager,
@@ -62,9 +69,7 @@ def create_tidal_routes(
 ) -> APIRouter:
     router = APIRouter(tags=["tidal"])
 
-    def require_token(supplied: str | None) -> None:
-        if not api_token or supplied != api_token:
-            raise HTTPException(401, "Invalid API token")
+    require_token = create_token_dependency(api_token)
 
     async def account_action(operation: Awaitable[object]) -> object:
         try:
@@ -82,9 +87,7 @@ def create_tidal_routes(
                     "Tidal account permissions are missing. Reconnect Tidal to grant "
                     "playlist and collection access.",
                 ) from exc
-            raise HTTPException(
-                502, f"Tidal account request failed: {exc}"
-            ) from exc
+            raise HTTPException(502, f"Tidal account request failed: {exc}") from exc
         except httpx.HTTPError as exc:
             raise HTTPException(502, f"Tidal account request failed: {exc}") from exc
 
@@ -92,11 +95,8 @@ def create_tidal_routes(
     async def get_tidal_status():
         return tidal.status()
 
-    @router.get("/control/validate-token")
-    async def validate_control_token(
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
-    ):
-        require_token(x_beo_token)
+    @router.get("/control/validate-token", dependencies=[Depends(require_token)])
+    async def validate_control_token():
         return {"authorized": True}
 
     @router.get("/tidal/connect")
@@ -121,7 +121,8 @@ def create_tidal_routes(
             await tidal.complete_authorization(code, state)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Tidal token exchange failed", exc_info=True)
             raise HTTPException(502, f"Tidal token exchange failed: {exc}") from exc
         return HTMLResponse(
             "<!doctype html><meta charset=utf-8>"
@@ -147,15 +148,16 @@ def create_tidal_routes(
         except httpx.HTTPError as exc:
             raise HTTPException(502, f"Tidal search failed: {exc}") from exc
 
-    @router.post("/speakers/{speaker_id}/tidal/{kind}/{collection_id}/{mode}")
+    @router.post(
+        "/speakers/{speaker_id}/tidal/{kind}/{collection_id}/{mode}",
+        dependencies=[Depends(require_token)],
+    )
     async def play_tidal_collection(
         speaker_id: str,
         kind: Literal["albums", "playlists"],
         collection_id: Annotated[str, Path(pattern=r"^[A-Za-z0-9-]{1,64}$")],
         mode: Literal["play", "queue"],
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        require_token(x_beo_token)
         speaker = speakers.get(speaker_id)
         if speaker is None:
             raise HTTPException(404, "Speaker not found")
@@ -174,7 +176,8 @@ def create_tidal_routes(
                 queued = track_ids[1:]
             for track_id in queued:
                 await speaker.enqueue_tidal_track(track_id)
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not start Tidal %s", kind[:-1], exc_info=True)
             raise HTTPException(502, f"Could not start Tidal {kind[:-1]}: {exc}") from exc
         return {"speaker_id": speaker_id, "tracks": len(track_ids), "mode": mode}
 
@@ -214,42 +217,32 @@ def create_tidal_routes(
     async def get_tidal_playlists():
         return {"playlists": await account_action(tidal.list_playlists())}
 
-    @router.post("/tidal/playlists")
+    @router.post("/tidal/playlists", dependencies=[Depends(require_token)])
     async def create_tidal_playlist(
         request: PlaylistRequest,
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        require_token(x_beo_token)
-        playlist = await account_action(
-            tidal.create_playlist(request.name, request.description)
-        )
+        playlist = await account_action(tidal.create_playlist(request.name, request.description))
         return {"playlist": playlist}
 
-    @router.post("/tidal/playlists/{playlist_id}/tracks")
+    @router.post("/tidal/playlists/{playlist_id}/tracks", dependencies=[Depends(require_token)])
     async def add_tidal_track_to_playlist(
         playlist_id: Annotated[str, Path(min_length=1, max_length=200)],
         track_id: Annotated[str, Query(pattern=r"^\d+$")],
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        require_token(x_beo_token)
         await account_action(tidal.add_track_to_playlist(playlist_id, track_id))
         return {"playlist_id": playlist_id, "track_id": track_id, "status": "added"}
 
-    @router.post("/tidal/favorites/{track_id}")
+    @router.post("/tidal/favorites/{track_id}", dependencies=[Depends(require_token)])
     async def favorite_tidal_track(
         track_id: Annotated[str, Path(pattern=r"^\d+$")],
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        require_token(x_beo_token)
         await account_action(tidal.add_track_to_favorites(track_id))
         return {"track_id": track_id, "status": "favorited"}
 
-    @router.delete("/tidal/favorites/{track_id}")
+    @router.delete("/tidal/favorites/{track_id}", dependencies=[Depends(require_token)])
     async def unfavorite_tidal_track(
         track_id: Annotated[str, Path(pattern=r"^\d+$")],
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        require_token(x_beo_token)
         await account_action(tidal.remove_track_from_favorites(track_id))
         return {"track_id": track_id, "status": "removed"}
 
@@ -260,7 +253,8 @@ def create_tidal_routes(
             raise HTTPException(404, "Speaker not found")
         try:
             return await speaker.tidal_now_playing()
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not read speaker playback state", exc_info=True)
             raise HTTPException(502, f"Could not read speaker playback state: {exc}") from exc
 
     @router.get("/speakers/{speaker_id}/playback/queue/context")
@@ -272,7 +266,8 @@ def create_tidal_routes(
             (items, metadata, truncated), settings = await asyncio.gather(
                 speaker.get_queue_snapshot(), speaker.get_queue_settings()
             )
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not read speaker queue", exc_info=True)
             raise HTTPException(502, f"Could not read speaker queue: {exc}") from exc
         current_id = str(metadata.queue_id) if metadata and metadata.queue_id else None
         index = next(
@@ -319,7 +314,8 @@ def create_tidal_routes(
         ]
         try:
             tracks = await tidal.tracks_by_ids(track_ids)
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not load neighboring track details", exc_info=True)
             raise HTTPException(502, f"Could not load neighboring track details: {exc}") from exc
 
         def neighbor_track(item: SpeakerQueueItem | None) -> dict[str, object] | None:
@@ -369,7 +365,8 @@ def create_tidal_routes(
             (items, current_id, truncated), settings = await asyncio.gather(
                 speaker.get_play_queue(), speaker.get_queue_settings()
             )
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not read speaker queue", exc_info=True)
             raise HTTPException(502, f"Could not read speaker queue: {exc}") from exc
         current_index = next(
             (index for index, item in enumerate(items) if item.queue_id == current_id),
@@ -386,7 +383,8 @@ def create_tidal_routes(
         ]
         try:
             tracks = await tidal.tracks_by_ids(track_ids)
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not load queue track details", exc_info=True)
             raise HTTPException(502, f"Could not load queue track details: {exc}") from exc
         return {
             "speaker_id": speaker_id,
@@ -399,8 +397,7 @@ def create_tidal_routes(
                 and not truncated
                 and len(upcoming) <= len(shown)
                 and all(
-                    item.source.lower() == "tidal"
-                    and (item.source_internal_id or "").isdigit()
+                    item.source.lower() == "tidal" and (item.source_internal_id or "").isdigit()
                     for item in [items[current_index], *upcoming]
                 )
             ),
@@ -422,13 +419,13 @@ def create_tidal_routes(
             "shuffle": settings.shuffle,
         }
 
-    @router.put("/speakers/{speaker_id}/playback/queue/settings")
+    @router.put(
+        "/speakers/{speaker_id}/playback/queue/settings", dependencies=[Depends(require_token)]
+    )
     async def update_queue_settings(
         speaker_id: str,
         request: QueueSettingsRequest,
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        require_token(x_beo_token)
         speaker = speakers.get(speaker_id)
         if speaker is None:
             raise HTTPException(404, "Speaker not found")
@@ -436,39 +433,40 @@ def create_tidal_routes(
             settings = await speaker.set_queue_settings(
                 repeat=request.repeat, shuffle=request.shuffle
             )
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not change queue settings", exc_info=True)
             raise HTTPException(502, f"Could not change queue settings: {exc}") from exc
         return {"speaker_id": speaker_id, "repeat": settings.repeat, "shuffle": settings.shuffle}
 
-    @router.put("/speakers/{speaker_id}/playback/queue")
+    @router.put("/speakers/{speaker_id}/playback/queue", dependencies=[Depends(require_token)])
     async def rebuild_queue(
         speaker_id: str,
         request: RebuildQueueRequest,
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        require_token(x_beo_token)
         speaker = speakers.get(speaker_id)
         if speaker is None:
             raise HTTPException(404, "Speaker not found")
         try:
             await speaker.rebuild_tidal_queue(request.track_ids, request.resume)
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not rebuild speaker queue", exc_info=True)
             raise HTTPException(502, f"Could not rebuild speaker queue: {exc}") from exc
         return {"speaker_id": speaker_id, "tracks": len(request.track_ids)}
 
-    @router.post("/speakers/{speaker_id}/playback/queue/tracks")
+    @router.post(
+        "/speakers/{speaker_id}/playback/queue/tracks", dependencies=[Depends(require_token)]
+    )
     async def enqueue_track(
         speaker_id: str,
         track: QueueTrackRequest,
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        require_token(x_beo_token)
         speaker = speakers.get(speaker_id)
         if speaker is None:
             raise HTTPException(404, "Speaker not found")
         try:
             await speaker.enqueue_tidal_track(track.id)
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not add track to speaker queue", exc_info=True)
             raise HTTPException(502, f"Could not add track to speaker queue: {exc}") from exc
         return {"speaker_id": speaker_id, "track_id": track.id, "status": "queued"}
 
@@ -479,60 +477,59 @@ def create_tidal_routes(
             raise HTTPException(404, "Speaker not found")
         try:
             return {"speaker_id": speaker_id, "repeat": await speaker.get_repeat_mode()}
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not read repeat setting", exc_info=True)
             raise HTTPException(502, f"Could not read repeat setting: {exc}") from exc
 
-    @router.put("/speakers/{speaker_id}/playback/repeat")
+    @router.put("/speakers/{speaker_id}/playback/repeat", dependencies=[Depends(require_token)])
     async def set_repeat(
         speaker_id: str,
         request: RepeatRequest,
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        require_token(x_beo_token)
         speaker = speakers.get(speaker_id)
         if speaker is None:
             raise HTTPException(404, "Speaker not found")
         try:
             mode = await speaker.set_repeat_one(request.enabled)
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not change repeat setting", exc_info=True)
             raise HTTPException(502, f"Could not change repeat setting: {exc}") from exc
         return {"speaker_id": speaker_id, "repeat": mode}
 
-    @router.post("/speakers/{speaker_id}/playback/seek")
+    @router.post("/speakers/{speaker_id}/playback/seek", dependencies=[Depends(require_token)])
     async def seek_playback(
         speaker_id: str,
         request: SeekRequest,
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        require_token(x_beo_token)
         speaker = speakers.get(speaker_id)
         if speaker is None:
             raise HTTPException(404, "Speaker not found")
         try:
             await speaker.seek_to_position(request.position_ms)
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not seek playback", exc_info=True)
             raise HTTPException(502, f"Could not seek playback: {exc}") from exc
         return {"speaker_id": speaker_id, "position_ms": request.position_ms}
 
-    @router.post("/speakers/{speaker_id}/tidal/play")
+    @router.post("/speakers/{speaker_id}/tidal/play", dependencies=[Depends(require_token)])
     async def play_tidal_track(
         speaker_id: str,
         track: TidalTrackSelection,
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        require_token(x_beo_token)
         speaker = speakers.get(speaker_id)
         if speaker is None:
             raise HTTPException(404, "Speaker not found")
         try:
             await speaker.play_tidal_track(track.model_dump(mode="json"))
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not start Tidal track", exc_info=True)
             raise HTTPException(502, f"Could not start Tidal track: {exc}") from exc
         initial_position: int | None = None
         for attempt in range(12):
             try:
                 state = await speaker.tidal_now_playing()
-            except Exception as exc:
+            except UPSTREAM_ERRORS as exc:
+                logger.warning("Could not verify Tidal playback", exc_info=True)
                 raise HTTPException(502, f"Could not verify Tidal playback: {exc}") from exc
             position = state.get("position_ms")
             if (
@@ -553,19 +550,18 @@ def create_tidal_routes(
             "on the speaker in the Bang & Olufsen app.",
         )
 
-    @router.post("/speakers/{speaker_id}/playback/{command}")
+    @router.post("/speakers/{speaker_id}/playback/{command}", dependencies=[Depends(require_token)])
     async def playback_command(
         speaker_id: str,
         command: Literal["play", "pause", "toggle", "next", "previous", "stop"],
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        require_token(x_beo_token)
         speaker = speakers.get(speaker_id)
         if speaker is None:
             raise HTTPException(404, "Speaker not found")
         try:
             await speaker.playback_command(command)
-        except Exception as exc:
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Playback command failed", exc_info=True)
             raise HTTPException(502, f"Playback command failed: {exc}") from exc
         return {"speaker_id": speaker_id, "command": command}
 

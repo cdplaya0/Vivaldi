@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
+from ..errors import UPSTREAM_ERRORS
 from .models import Scene, SceneApplyResult
+
+logger = logging.getLogger(__name__)
 
 
 class SpeakerClient(Protocol):
@@ -45,7 +49,8 @@ async def apply_scene(
             if action.grouping is not None and apply_grouping is not None:
                 await apply_grouping(action.grouping.leader_id, action.grouping.member_ids)
             results.append(SceneApplyResult(speaker_id=action.speaker_id, status="ok"))
-        except Exception as exc:  # noqa: BLE001 - per-speaker failures are part of the API contract
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Scene action failed for speaker %s", action.speaker_id, exc_info=True)
             results.append(
                 SceneApplyResult(
                     speaker_id=action.speaker_id,
