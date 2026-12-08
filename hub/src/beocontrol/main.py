@@ -20,7 +20,7 @@ settings = get_settings()
 store = SceneStore(settings.scenes_file)
 manager = SpeakerManager(
     settings.speaker_hosts,
-    Path(__file__).resolve().parents[3] / "data" / "speakers.json",
+    settings.speakers_file,
 )
 tidal = TidalService(
     settings.tidal_client_id,
@@ -28,9 +28,9 @@ tidal = TidalService(
     settings.tidal_auth_file,
 )
 hue = HueService(
-    Path(__file__).resolve().parents[3] / "data" / "hue.json",
+    settings.hue_file,
     manager.get,
-    bpm_lookup=BpmLookup(tidal.track_isrc, Path(__file__).resolve().parents[3] / "data" / "bpm.json"),
+    bpm_lookup=BpmLookup(tidal.track_isrc, settings.bpm_file),
 )
 
 
