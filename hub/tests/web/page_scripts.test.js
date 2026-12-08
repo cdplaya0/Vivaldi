@@ -79,9 +79,10 @@ test("every script and stylesheet the page references exists", () => {
   }
 });
 
+// sw.js is registered by an inline script, not loaded by a script tag.
 test("every web file is referenced by index.html", () => {
   const referenced = new Set([...scriptPaths(), ...stylesheetPaths()].map(file => path.basename(file)));
-  const onDisk = fs.readdirSync(WEB_DIR).filter(name => /\.(js|css)$/.test(name));
+  const onDisk = fs.readdirSync(WEB_DIR).filter(name => /\.(js|css)$/.test(name) && name !== "sw.js");
   assert.deepEqual(onDisk.filter(name => !referenced.has(name)), []);
 });
 
