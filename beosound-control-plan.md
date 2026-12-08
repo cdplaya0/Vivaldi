@@ -205,7 +205,7 @@ Each phase ends with something runnable. Check items off as you go.
 - [x] Select a track and enqueue/play it through the Mozart Tidal source.
 - [x] Add current-track artwork and standard play, pause, next, previous, and stop controls.
 - [x] Store access/refresh tokens locally; never store the user's Tidal password.
-- [x] Verify OAuth, search, artwork, and playback on the Balance; document remaining API limitations in `docs/tidal.md`.
+- [ ] Verify OAuth, search, artwork, and playback on the Balance; document remaining API limitations in `docs/tidal.md`.
 
 **Exit criteria:** Documented and tested baseline. Stretch goal is optional.
 
