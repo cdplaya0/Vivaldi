@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vivaldi</title>
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <meta name="theme-color" content="#15389b">
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
   <link rel="stylesheet" href="/static/styles-base.css?v=1">
   <link rel="stylesheet" href="/static/styles-listen.css?v=1">
   <link rel="stylesheet" href="/static/styles-swipe.css?v=1">
@@ -408,7 +412,7 @@
     <span class="wordmark">Vivaldi</span>
     <span>Independent local audio control</span>
   </footer>
-  <script src="/static/app.js?v=scenes-2"></script>
+  <script src="/static/app.js?v=scenes-3"></script>
   <script src="/static/scenes.js?v=1"></script>
   <script src="/static/hue.js?v=6"></script>
   <script src="/static/tidal-core.js?v=1"></script>
@@ -419,5 +423,10 @@
   <script src="/static/tidal-collections.js?v=1"></script>
   <script src="/static/tidal-actions.js?v=1"></script>
   <script src="/static/tidal-commands.js?v=1"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js", {scope: "/"}).catch(() => {}));
+    }
+  </script>
 </body>
 </html>

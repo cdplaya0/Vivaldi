@@ -107,6 +107,32 @@ System page.
 The OAuth callback uses `localhost`, so complete account connection in a browser
 on the hub computer rather than from the Android phone.
 
+## Install on Android (PWA over HTTPS)
+
+Chrome on Android only installs a web app, with its own window and service worker,
+from an HTTPS origin. The hub serves plain HTTP, so put Tailscale Serve in front of it.
+This keeps the hub private to your tailnet; do not use Funnel or port-forward.
+
+1. Install Tailscale on the hub computer and on the phone, signed in to the same tailnet,
+   and enable MagicDNS and HTTPS certificates in the Tailscale admin console.
+2. On the hub computer, with the hub running on port 8000:
+
+   ```powershell
+   tailscale serve --bg 8000
+   ```
+
+3. On the phone, open the `https://<machine>.<tailnet>.ts.net` address that
+   `tailscale serve status` prints, then choose Install app from the Chrome menu.
+
+The app shell (page, scripts, styles, icons) is cached by a service worker so the app
+opens when the hub is unreachable and shows "Hub unreachable"; speaker, scene, Hue and
+Tidal calls are never cached. Bump `CACHE_VERSION` in `web/sw.js` when you add shell files.
+
+The hub control token is now kept in `localStorage` instead of `sessionStorage`, so the
+installed app does not ask for it on every launch. The tradeoff: it stays on that device
+until you clear site data. Microphone beat sync also works on the phone over HTTPS.
+Connecting Tidal still happens in a browser on the hub computer (see above).
+
 ## Philips Hue lights
 
 Open **Lights**, enter your Hue Bridge (v2) IP address, press the bridge's link

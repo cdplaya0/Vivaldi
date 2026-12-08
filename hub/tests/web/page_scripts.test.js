@@ -32,7 +32,7 @@ function loadTidal({fetch = async () => ({ok: true, json: async () => ({})}), to
     document: {body: makeElement(), addEventListener() {}, querySelectorAll: () => [], querySelector: get},
     window: {addEventListener() {}, location: {hash: ""}, setInterval: () => 0, setTimeout: () => 0, clearTimeout() {}},
     fetch, console,
-    sessionStorage: {getItem: () => token, removeItem: key => removed.push(key)},
+    localStorage: {getItem: () => token, removeItem: key => removed.push(key)},
   });
   runScripts(vm, context);
   return {run: code => vm.runInContext(code, context), get, removed};
@@ -79,9 +79,10 @@ test("every script and stylesheet the page references exists", () => {
   }
 });
 
+// sw.js is registered by an inline script, not loaded by a script tag.
 test("every web file is referenced by index.html", () => {
   const referenced = new Set([...scriptPaths(), ...stylesheetPaths()].map(file => path.basename(file)));
-  const onDisk = fs.readdirSync(WEB_DIR).filter(name => /\.(js|css)$/.test(name));
+  const onDisk = fs.readdirSync(WEB_DIR).filter(name => /\.(js|css)$/.test(name) && name !== "sw.js");
   assert.deepEqual(onDisk.filter(name => !referenced.has(name)), []);
 });
 

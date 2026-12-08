@@ -61,7 +61,7 @@ window.addEventListener("popstate", () => showView(currentView()));
 showView(currentView());
 
 function getHubControlToken() {
-  return sessionStorage.getItem("beocontrol-api-token");
+  return localStorage.getItem("beocontrol-api-token");
 }
 
 function requireHubToken(statusElement) {
