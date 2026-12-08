@@ -1,0 +1,169 @@
+/* Streamlined swipe page: artwork-first, with controls that fade away like Focus mode. */
+body[data-view="swipe-mode"] {
+  overflow: hidden;
+}
+
+body[data-view="swipe-mode"] .site-header {
+  display: none;
+}
+
+body[data-view="swipe-mode"] .album-view-page:not([hidden]) {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100svh;
+  padding: 0 clamp(12px, 4vw, 56px);
+}
+
+body[data-view="swipe-mode"] .album-view-heading > div:first-child,
+body[data-view="swipe-mode"] .swipe-hint,
+body[data-view="swipe-mode"] .album-view-label,
+body[data-view="swipe-mode"] .album-view-album {
+  display: none;
+}
+
+body[data-view="swipe-mode"] .album-view-grid {
+  width: 100%;
+  margin: 0 auto;
+}
+
+body[data-view="swipe-mode"] .album-view-grid .album-view-art {
+  border-radius: 16px;
+}
+
+body[data-view="swipe-mode"] .album-view-heading {
+  position: fixed;
+  z-index: 2;
+  top: max(20px, env(safe-area-inset-top));
+  right: max(20px, env(safe-area-inset-right));
+  max-width: none;
+  margin: 0;
+}
+
+body[data-view="swipe-mode"] .album-view-page .album-playback-controls {
+  position: fixed;
+  z-index: 2;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  margin: 0;
+  padding: 72px 24px max(24px, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, rgb(8 9 11 / 0.88) 45%);
+}
+
+body[data-view="swipe-mode"] #album-view-status {
+  position: fixed;
+  z-index: 2;
+  top: max(24px, env(safe-area-inset-top));
+  left: max(24px, env(safe-area-inset-left));
+  max-width: 60vw;
+  margin: 0;
+  text-align: left;
+}
+
+body[data-view="swipe-mode"] #album-playback-status {
+  position: fixed;
+  z-index: 3;
+  right: 0;
+  bottom: 112px;
+  left: 0;
+  margin: 0;
+  pointer-events: none;
+}
+
+body[data-view="swipe-mode"] #album-view-status:empty,
+body[data-view="swipe-mode"] #album-playback-status:empty {
+  display: none;
+}
+
+body[data-view="swipe-mode"] .album-view-heading,
+body[data-view="swipe-mode"] .album-view-page .album-playback-controls,
+body[data-view="swipe-mode"] #album-view-status {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 450ms ease, visibility 450ms ease;
+  visibility: hidden;
+}
+
+body[data-view="swipe-mode"] .album-view-page.chrome-visible .album-view-heading,
+body[data-view="swipe-mode"] .album-view-page.chrome-visible .album-playback-controls,
+body[data-view="swipe-mode"] .album-view-page.chrome-visible #album-view-status,
+body[data-view="swipe-mode"] .album-view-page:focus-within .album-view-heading,
+body[data-view="swipe-mode"] .album-view-page:focus-within .album-playback-controls {
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+}
+
+body[data-view="swipe-mode"] .album-view-page .album-playback-controls {
+  align-items: center;
+}
+
+.album-view-page .album-playback-controls #swipe-favorite,
+.album-view-page .album-playback-controls #swipe-repeat {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+}
+
+.album-view-page .album-playback-controls #swipe-favorite[hidden] {
+  display: none;
+}
+
+.album-view-page .album-playback-controls #swipe-favorite svg,
+.album-view-page .album-playback-controls #swipe-repeat svg {
+  width: 24px;
+  height: 24px;
+}
+
+.album-view-page .album-playback-controls #swipe-favorite[aria-pressed="true"] {
+  color: #e5484d;
+}
+
+.album-view-page .album-playback-controls #swipe-favorite[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+
+.album-view-page .album-playback-controls #swipe-repeat[aria-pressed="true"] {
+  border-color: #fff;
+  background: #fff;
+  color: #171715;
+}
+
+.album-view-page .album-playback-controls #swipe-repeat:disabled {
+  opacity: 0.5;
+}
+
+main > .app-page[hidden] {
+  display: none !important;
+}
+
+.site-header nav a[aria-current="page"] {
+  text-decoration: underline;
+  text-decoration-color: #c7b995;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 9px;
+}
+
+body[data-view="listen"] .site-footer {
+  display: none;
+}
+
+body[data-view="system"],
+body[data-view="scenes"],
+body[data-view="lights"] {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+body[data-view="system"] .site-header,
+body[data-view="scenes"] .site-header,
+body[data-view="lights"] .site-header {
+  background: rgb(247 246 242 / 0.94);
+  color: var(--ink);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
