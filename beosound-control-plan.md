@@ -89,7 +89,7 @@ beosound-control/
 │   │   │   ├── routes_scenes.py
 │   │   │   ├── routes_tidal.py
 │   │   │   └── routes_hue.py
-│   │   └── web/               # static UI (index.html, app.js, scenes.js, tidal.js, hue.js)
+│   │   └── web/               # static UI (index.html, app.js, scenes.js, tidal-*.js, hue.js)
 │   ├── tests/
 │   └── scripts/
 │       └── phase0_check.py    # discovery + state + Tidal source check
