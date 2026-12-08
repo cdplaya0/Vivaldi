@@ -1,13 +1,10 @@
 "use strict";
-// Mocked-DOM/fetch test: no network or speaker traffic. Run: node --test hub/tests/web/
+// Mocked-DOM/fetch test: no network or speaker traffic. Run: node --test "hub/tests/web/*.test.js"
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-const source = fs.readFileSync(
-  path.join(__dirname, "..", "..", "src", "beocontrol", "web", "tidal.js"), "utf8");
+const {runScripts} = require("./load_frontend.js");
 
 const RECTS = {
   "far-previous": {left: -320, width: 280},
@@ -111,7 +108,7 @@ function createHarness() {
     document, window, fetch, console,
     sessionStorage: {getItem: () => "token", removeItem() {}},
   });
-  vm.runInContext(source, context);
+  runScripts(vm, context);
   harness.viewChanged = () => windowListeners["view-changed"].forEach(fn => fn());
   harness.settle = async () => {
     for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
