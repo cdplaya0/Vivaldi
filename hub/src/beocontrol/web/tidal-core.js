@@ -11,7 +11,7 @@ const tidalApi = async (path, options = {}) => {
 
 const handleHubTokenError = error => {
   if (error.status === 401) {
-    sessionStorage.removeItem("beocontrol-api-token");
+    localStorage.removeItem("beocontrol-api-token");
     hubTokenInput.value = "";
     hubTokenStatus.textContent = "Token rejected. Check BEO_API_TOKEN in hub/.env and save it again.";
     return true;
@@ -28,7 +28,7 @@ const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character =>
 })[character]);
 
 const getHubToken = () => {
-  return sessionStorage.getItem("beocontrol-api-token");
+  return localStorage.getItem("beocontrol-api-token");
 };
 
 const tidalStatus = document.querySelector("#tidal-status");

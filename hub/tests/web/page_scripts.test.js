@@ -32,7 +32,7 @@ function loadTidal({fetch = async () => ({ok: true, json: async () => ({})}), to
     document: {body: makeElement(), addEventListener() {}, querySelectorAll: () => [], querySelector: get},
     window: {addEventListener() {}, location: {hash: ""}, setInterval: () => 0, setTimeout: () => 0, clearTimeout() {}},
     fetch, console,
-    sessionStorage: {getItem: () => token, removeItem: key => removed.push(key)},
+    localStorage: {getItem: () => token, removeItem: key => removed.push(key)},
   });
   runScripts(vm, context);
   return {run: code => vm.runInContext(code, context), get, removed};

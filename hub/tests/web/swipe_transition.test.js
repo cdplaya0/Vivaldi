@@ -106,7 +106,7 @@ function createHarness() {
   };
   const context = vm.createContext({
     document, window, fetch, console,
-    sessionStorage: {getItem: () => "token", removeItem() {}},
+    localStorage: {getItem: () => "token", removeItem() {}},
   });
   runScripts(vm, context);
   harness.viewChanged = () => windowListeners["view-changed"].forEach(fn => fn());

@@ -121,10 +121,10 @@ hubTokenForm.addEventListener("submit", async event => {
     await tidalApi("/control/validate-token", {
       headers: {"X-BEO-TOKEN": token}
     });
-    sessionStorage.setItem("beocontrol-api-token", token);
-    hubTokenStatus.textContent = "Hub token verified and saved for this browser tab.";
+    localStorage.setItem("beocontrol-api-token", token);
+    hubTokenStatus.textContent = "Hub token verified and saved on this device.";
   } catch (error) {
-    sessionStorage.removeItem("beocontrol-api-token");
+    localStorage.removeItem("beocontrol-api-token");
     hubTokenStatus.textContent = error.status === 401
       ? "Token rejected. Copy the current BEO_API_TOKEN from hub/.env."
       : `Could not verify hub token: ${error.message}`;

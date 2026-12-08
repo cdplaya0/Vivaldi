@@ -52,6 +52,16 @@ WEB_DIR = Path(__file__).with_name("web")
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
 
+@app.get("/sw.js", include_in_schema=False)
+async def service_worker():
+    # Served from the root so its scope covers "/"; a copy under /static/ could only control /static/.
+    return FileResponse(
+        WEB_DIR / "sw.js",
+        media_type="text/javascript",
+        headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"},
+    )
+
+
 @app.get("/", include_in_schema=False)
 async def index():
     return FileResponse(WEB_DIR / "index.html")
