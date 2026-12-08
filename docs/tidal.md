@@ -44,5 +44,7 @@ for playback.
 Search requires a Tidal Developer API client ID and an authorized account.
 Playback on a Balance also requires the speaker to be reachable by the hub and
 signed in to Tidal through the Bang & Olufsen app.
-Playlist/album search, queue management, seeking, and hardware playback testing
-remain follow-up work.
+Album, playlist and artist search, detail pages, Up Next queue viewing and editing
+(by rebuilding the speaker's Tidal queue), seeking, and collection and playlist
+writes are also implemented; see the README. Broader hardware playback testing
+remains follow-up work.
