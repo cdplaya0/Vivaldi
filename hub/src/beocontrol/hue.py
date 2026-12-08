@@ -17,6 +17,8 @@ import httpx
 from PIL import Image
 from pydantic import BaseModel, Field
 
+from .errors import UPSTREAM_ERRORS
+
 logger = logging.getLogger(__name__)
 
 POLL_SECONDS = 4.0
@@ -536,8 +538,10 @@ class HueService:
                 delay = await self.pulse_once()
             except asyncio.CancelledError:
                 raise
-            except Exception:
+            except UPSTREAM_ERRORS + (HueError,):
                 logger.debug("Hue pulse tick failed", exc_info=True)
+            except Exception:  # keep the background loop alive; a bug here must still be visible
+                logger.exception("Hue pulse tick crashed unexpectedly")
             await asyncio.sleep(delay)
 
     async def rotate_once(self) -> float:
@@ -559,8 +563,10 @@ class HueService:
                 delay = await self.rotate_once()
             except asyncio.CancelledError:
                 raise
-            except Exception:
+            except UPSTREAM_ERRORS + (HueError,):
                 logger.debug("Hue rotate tick failed", exc_info=True)
+            except Exception:  # keep the background loop alive; a bug here must still be visible
+                logger.exception("Hue rotate tick crashed unexpectedly")
             await asyncio.sleep(delay)
 
     async def run(self) -> None:
@@ -569,16 +575,22 @@ class HueService:
                 await self.sync_once()
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:  # noqa: BLE001 - keep the background loop alive
+            except UPSTREAM_ERRORS + (HueError,) as exc:
                 self.last_error = str(exc)
                 logger.debug("Hue sync tick failed: %s", exc)
+            except Exception as exc:  # keep the background loop alive; a bug here must still be visible
+                self.last_error = str(exc)
+                logger.exception("Hue sync tick crashed unexpectedly")
             try:
                 await self.check_triggers()
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:  # noqa: BLE001 - keep the background loop alive
+            except UPSTREAM_ERRORS + (HueError,) as exc:
                 self.last_error = str(exc)
                 logger.debug("Hue trigger tick failed: %s", exc)
+            except Exception as exc:  # keep the background loop alive; a bug here must still be visible
+                self.last_error = str(exc)
+                logger.exception("Hue trigger tick crashed unexpectedly")
             await asyncio.sleep(POLL_SECONDS)
 
     def start(self) -> None:

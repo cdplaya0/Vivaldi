@@ -1,14 +1,14 @@
-from typing import Annotated
-
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..discovery import discover_lan, discover_mdns, discovered_as_dict
 from ..speakers import MozartSpeaker, SpeakerManager
+from .auth import create_token_dependency
 
 
 def create_speaker_routes(manager: SpeakerManager, token: str) -> APIRouter:
     router = APIRouter(prefix="/speakers", tags=["speakers"])
+    require_token = create_token_dependency(token)
 
     class AddSpeakerRequest(BaseModel):
         host: str = Field(min_length=7)
@@ -31,13 +31,10 @@ def create_speaker_routes(manager: SpeakerManager, token: str) -> APIRouter:
             unique[str(item["host"])] = item
         return list(unique.values())
 
-    @router.post("/discover/add")
+    @router.post("/discover/add", dependencies=[Depends(require_token)])
     async def add_discovered_speaker(
         request: AddSpeakerRequest,
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        if not token or x_beo_token != token:
-            raise HTTPException(401, "Invalid API token")
         probe = MozartSpeaker("discovery-probe", request.host)
         try:
             status = await probe.refresh()
@@ -62,14 +59,11 @@ def create_speaker_routes(manager: SpeakerManager, token: str) -> APIRouter:
             raise HTTPException(404, "Speaker not found")
         return await speaker.refresh()
 
-    @router.patch("/{speaker_id}")
+    @router.patch("/{speaker_id}", dependencies=[Depends(require_token)])
     async def rename_speaker(
         speaker_id: str,
         request: RenameSpeakerRequest,
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        if not token or x_beo_token != token:
-            raise HTTPException(401, "Invalid API token")
         name = request.name.strip()
         if not name:
             raise HTTPException(422, "Speaker name cannot be blank")
@@ -78,14 +72,11 @@ def create_speaker_routes(manager: SpeakerManager, token: str) -> APIRouter:
             raise HTTPException(404, "Speaker not found")
         return speaker.status
 
-    @router.post("/{speaker_id}/volume")
+    @router.post("/{speaker_id}/volume", dependencies=[Depends(require_token)])
     async def set_volume(
         speaker_id: str,
         level: int,
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        if not token or x_beo_token != token:
-            raise HTTPException(401, "Invalid API token")
         speaker = manager.get(speaker_id)
         if speaker is None:
             raise HTTPException(404, "Speaker not found")
@@ -94,14 +85,11 @@ def create_speaker_routes(manager: SpeakerManager, token: str) -> APIRouter:
         await speaker.set_volume(level)
         return {"speaker_id": speaker_id, "volume": level}
 
-    @router.post("/{speaker_id}/source")
+    @router.post("/{speaker_id}/source", dependencies=[Depends(require_token)])
     async def set_source(
         speaker_id: str,
         source_id: str,
-        x_beo_token: Annotated[str | None, Header(alias="X-BEO-TOKEN")] = None,
     ):
-        if not token or x_beo_token != token:
-            raise HTTPException(401, "Invalid API token")
         speaker = manager.get(speaker_id)
         if speaker is None:
             raise HTTPException(404, "Speaker not found")

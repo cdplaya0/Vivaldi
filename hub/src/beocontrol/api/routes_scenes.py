@@ -1,52 +1,55 @@
 import re
 from datetime import UTC, datetime
-from typing import Annotated
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from ..scenes.apply import apply_scene
 from ..scenes.models import Scene
 from ..scenes.store import SceneStore
 from ..speakers import SpeakerManager
+from .auth import create_token_dependency
 
 
 def create_scene_routes(store: SceneStore, manager: SpeakerManager, token: str) -> APIRouter:
     router = APIRouter(prefix="/scenes", tags=["scenes"])
 
-    def require_token(x_beo_token: Annotated[str | None, Header()] = None) -> None:
-        if not token or x_beo_token != token:
-            raise HTTPException(401, "Invalid API token")
+    require_token = create_token_dependency(token)
 
     @router.get("")
     async def list_scenes():
         return store.list()
 
-    @router.post("")
-    async def create_scene(scene: Scene, x_beo_token: Annotated[str | None, Header()] = None):
-        require_token(x_beo_token)
+    @router.post("", dependencies=[Depends(require_token)])
+    async def create_scene(
+        scene: Scene,
+    ):
         if store.get(scene.id):
             raise HTTPException(409, "Scene already exists")
         return store.save(scene)
 
-    @router.put("/{scene_id}")
-    async def update_scene(scene_id: str, scene: Scene, x_beo_token: Annotated[str | None, Header()] = None):
-        require_token(x_beo_token)
+    @router.put("/{scene_id}", dependencies=[Depends(require_token)])
+    async def update_scene(
+        scene_id: str,
+        scene: Scene,
+    ):
         if scene.id != scene_id:
             raise HTTPException(422, "Scene id in path and body must match")
         if not store.get(scene_id):
             raise HTTPException(404, "Scene not found")
         return store.save(scene)
 
-    @router.delete("/{scene_id}")
-    async def delete_scene(scene_id: str, x_beo_token: Annotated[str | None, Header()] = None):
-        require_token(x_beo_token)
+    @router.delete("/{scene_id}", dependencies=[Depends(require_token)])
+    async def delete_scene(
+        scene_id: str,
+    ):
         if not store.delete(scene_id):
             raise HTTPException(404, "Scene not found")
         return {"deleted": scene_id}
 
-    @router.post("/{scene_id}/apply")
-    async def apply_saved_scene(scene_id: str, x_beo_token: Annotated[str | None, Header()] = None):
-        require_token(x_beo_token)
+    @router.post("/{scene_id}/apply", dependencies=[Depends(require_token)])
+    async def apply_saved_scene(
+        scene_id: str,
+    ):
         scene = store.get(scene_id)
         if scene is None:
             raise HTTPException(404, "Scene not found")
@@ -56,13 +59,11 @@ def create_scene_routes(store: SceneStore, manager: SpeakerManager, token: str) 
             manager.apply_grouping,
         )
 
-    @router.post("/capture")
+    @router.post("/capture", dependencies=[Depends(require_token)])
     async def capture_scene(
         name: str,
         speaker_id: str,
-        x_beo_token: Annotated[str | None, Header()] = None,
     ):
-        require_token(x_beo_token)
         name = name.strip()
         if not name or len(name) > 100:
             raise HTTPException(422, "Scene name must contain 1 to 100 characters")

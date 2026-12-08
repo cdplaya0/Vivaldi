@@ -21,7 +21,9 @@ Open `http://localhost:8000`.
 The hub can detect speakers by mDNS and scan the local `/24` Wi-Fi/LAN subnet.
 Open the web UI and use **Detect speakers on Wi-Fi/LAN**.
 
-Discovered speakers can be added with the write-token; entries are persisted in
+Write routes (anything that changes state) require the `X-BEO-TOKEN` header, checked in
+constant time by one shared dependency. Read-only routes stay open because the hub is a
+LAN service. Discovered speakers can be added with the write-token; entries are persisted in
 `data/speakers.json`.
 
 On Android 12 and newer, Bluetooth discovery requires `BLUETOOTH_SCAN` and
