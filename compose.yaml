@@ -1,0 +1,40 @@
+services:
+  vivaldi:
+    build:
+      context: ./hub
+    network_mode: host
+    restart: unless-stopped
+    env_file:
+      - ./hub/.env
+    volumes:
+      - ./data:/app/data
+      - /etc/localtime:/etc/localtime:ro
+
+  # HTTPS for the installable app: Tailscale Serve answers
+  # https://vivaldi.<tailnet>.ts.net and forwards to the hub on port 8000.
+  tailscale:
+    image: tailscale/tailscale:stable
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      TS_HOSTNAME: vivaldi
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+    configs:
+      - source: tailscale-serve
+        target: /config/serve.json
+
+configs:
+  tailscale-serve:
+    content: |
+      {
+        "TCP": {"443": {"HTTPS": true}},
+        "Web": {"$${TS_CERT_DOMAIN}:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8000"}}}},
+        "AllowFunnel": {"$${TS_CERT_DOMAIN}:443": false}
+      }
+
+volumes:
+  tailscale-state:
