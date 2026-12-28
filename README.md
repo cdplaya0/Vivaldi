@@ -16,6 +16,49 @@ python -m uvicorn beocontrol.main:app --reload --host 0.0.0.0 --port 8000
 
 Open `http://localhost:8000`.
 
+## Running on a NAS with Docker
+
+The included `compose.yaml` builds the hub and web UI for a Linux Docker host,
+including UGOS Pro. It uses host networking for LAN discovery and exposes
+port 8000 on the NAS. Only one Vivaldi hub should control the same lights:
+stop the old hub before starting the NAS instance.
+
+1. Copy the project, including the latest uncommitted changes, into a private
+   NAS folder. Copy `hub/.env` and the complete `data` directory separately;
+   they are ignored by Git and contain tokens and pairing credentials. Do not
+   upload them to a public repository or image registry. Keep a private backup.
+2. The container runs as UID and GID `10001`. Grant that identity read/write
+   access to the NAS `data` directory and its existing files. The NAS Docker
+   service must be able to read `hub/.env`. Check that the NAS time zone is
+   correct for scheduled scenes.
+3. Use `compose.yaml` from the project directory with Docker Compose, or create
+   a Docker project in UGOS Pro and paste its contents into the Compose editor.
+   If the editor creates its Compose file in a different folder, replace
+   `./hub`, `./hub/.env`, and `./data` with the actual absolute NAS paths.
+   The build context must contain `hub/Dockerfile`, `hub/pyproject.toml`, and
+   `hub/src`. The `data` mount must contain the copied data files directly.
+   The Docker project needs to support building a local Dockerfile; this has
+   not yet been verified on the DXP4800 Pro.
+4. Start the project and check its logs and running status. Open
+   `http://<nas-ip>:8000` on a device on your trusted LAN. Reserve the NAS IP
+   in your router. Port 8000 must be free on the NAS; host networking does not
+   use Compose port mappings. Test speaker and Hue access, Tidal browsing,
+   scene schedules, and recovery after a NAS restart. If discovery fails, use
+   the configured speaker IPs rather than assuming multicast works.
+
+Vivaldi's Tidal login callback is fixed to `http://localhost:8000/tidal/callback`.
+Copying `data/tidal-auth.json` and the same Tidal client ID usually preserves
+the existing authorization, but reconnecting from a tablet will not work. To
+reconnect, a browser on a computer needs a secure tunnel that forwards its
+local port 8000 to the NAS port 8000; complete the whole login through that
+local address. Stop the old local hub first so the port is available.
+
+LAN HTTP does not encrypt control tokens or other traffic, and microphone beat
+sync on a tablet needs HTTPS. Restrict NAS access to trusted devices, never
+forward port 8000 to the internet, and see "Install on Android (PWA over HTTPS)"
+for HTTPS through the `tailscale` container. The `.env` and data backups contain
+secrets.
+
 ## Speaker discovery
 
 The hub can detect speakers by mDNS and scan the local `/24` Wi-Fi/LAN subnet.
@@ -110,19 +153,32 @@ on the hub computer rather than from the Android phone.
 ## Install on Android (PWA over HTTPS)
 
 Chrome on Android only installs a web app, with its own window and service worker,
-from an HTTPS origin. The hub serves plain HTTP, so put Tailscale Serve in front of it.
-This keeps the hub private to your tailnet; do not use Funnel or port-forward.
+from an HTTPS origin. The hub serves plain HTTP, so `compose.yaml` adds a `tailscale`
+container next to the hub. It runs Tailscale Serve, which answers
+`https://vivaldi.<tailnet>.ts.net` and forwards to the hub on port 8000. The hub stays
+private to your tailnet; never enable Funnel or forward ports.
 
-1. Install Tailscale on the hub computer and on the phone, signed in to the same tailnet,
-   and enable MagicDNS and HTTPS certificates in the Tailscale admin console.
-2. On the hub computer, with the hub running on port 8000:
+The container uses host networking in userspace mode, so it needs no `/dev/net/tun` or
+extra capabilities and does not bind the NAS's ports 80 or 443, which the UGOS web
+server uses. Inline `configs` need Docker Compose 2.23.1 or newer.
 
-   ```powershell
-   tailscale serve --bg 8000
-   ```
+1. In the Tailscale admin console, enable MagicDNS and HTTPS certificates (DNS page).
+2. Update the Docker project from `compose.yaml` and start it. There is no auth key:
+   open the `tailscale` container's log and follow the sign-in link it prints, signing in
+   to your tailnet. The machine joins as `vivaldi`; its login state lives in the
+   `tailscale-state` volume, so it survives restarts.
+3. In the admin console's Machines page, open the `vivaldi` machine's menu and choose
+   Disable key expiry, so the NAS does not drop off the tailnet after the default
+   key lifetime.
+4. Install the Tailscale app on the phone and sign in to the same tailnet.
+5. On the phone, open `https://vivaldi.<tailnet>.ts.net` in Chrome (the exact name is in
+   the Tailscale admin console), enter the hub token again, then choose Install app from
+   the Chrome menu. The token is stored per origin, so the HTTPS address does not reuse
+   the one saved for the LAN address.
 
-3. On the phone, open the `https://<machine>.<tailnet>.ts.net` address that
-   `tailscale serve status` prints, then choose Install app from the Chrome menu.
+LAN HTTP keeps working: `http://<nas-ip>:8000` still serves the hub, with no
+encryption. Only the HTTPS address installs as an app. The phone must be signed in to
+the Tailscale app, at home or away, to reach the HTTPS address.
 
 The app shell (page, scripts, styles, icons) is cached by a service worker so the app
 opens when the hub is unreachable and shows "Hub unreachable"; speaker, scene, Hue and
