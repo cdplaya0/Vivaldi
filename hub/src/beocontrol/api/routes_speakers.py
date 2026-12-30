@@ -1,9 +1,27 @@
+import logging
+from dataclasses import asdict
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..discovery import discover_lan, discover_mdns, discovered_as_dict
-from ..speakers import MozartSpeaker, SpeakerManager
+from ..errors import UPSTREAM_ERRORS
+from ..speakers import MozartSpeaker, PlayTogetherPeer, SpeakerManager
 from .auth import create_token_dependency
+
+logger = logging.getLogger(__name__)
+
+PLAY_TOGETHER_LIMIT = 8
+
+
+class PlayTogetherPeerRequest(BaseModel):
+    # Beolink ids look like 2714.1200304.26451293@products.bang-olufsen.com.
+    jid: str = Field(pattern=r"^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$", max_length=200)
+    name: str | None = Field(default=None, max_length=120)
+
+
+class PlayTogetherRequest(BaseModel):
+    peers: list[PlayTogetherPeerRequest] = Field(max_length=PLAY_TOGETHER_LIMIT)
 
 
 def create_speaker_routes(manager: SpeakerManager, token: str) -> APIRouter:
@@ -71,6 +89,46 @@ def create_speaker_routes(manager: SpeakerManager, token: str) -> APIRouter:
         if speaker is None:
             raise HTTPException(404, "Speaker not found")
         return speaker.status
+
+    @router.get("/{speaker_id}/play-together")
+    async def get_play_together(speaker_id: str):
+        speaker = manager.get(speaker_id)
+        if speaker is None:
+            raise HTTPException(404, "Speaker not found")
+        try:
+            peers = await speaker.beolink_peers()
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not read Beolink peers", exc_info=True)
+            raise HTTPException(502, f"Could not read multiroom speakers: {exc}") from exc
+        selected = {peer.jid for peer in speaker.play_together}
+        found = {peer["jid"] for peer in peers}
+        # A chosen peer that is switched off or out of reach stays listed so it can be unticked.
+        unreachable = [
+            {"jid": peer.jid, "name": peer.name, "host": None, "listening": False}
+            for peer in speaker.play_together
+            if peer.jid not in found
+        ]
+        return {
+            "speaker_id": speaker_id,
+            "peers": [
+                {**peer, "selected": peer["jid"] in selected} for peer in [*peers, *unreachable]
+            ],
+        }
+
+    @router.put("/{speaker_id}/play-together", dependencies=[Depends(require_token)])
+    async def set_play_together(speaker_id: str, request: PlayTogetherRequest):
+        peers: dict[str, PlayTogetherPeer] = {}
+        for peer in request.peers:
+            peers.setdefault(peer.jid, PlayTogetherPeer(jid=peer.jid, name=peer.name))
+        speaker = manager.set_play_together(speaker_id, list(peers.values()))
+        if speaker is None:
+            raise HTTPException(404, "Speaker not found")
+        # Saving while music plays brings the chosen speakers in now, not at the next start.
+        speaker.schedule_play_together()
+        return {
+            "speaker_id": speaker_id,
+            "play_together": [asdict(peer) for peer in speaker.play_together],
+        }
 
     @router.post("/{speaker_id}/volume", dependencies=[Depends(require_token)])
     async def set_volume(

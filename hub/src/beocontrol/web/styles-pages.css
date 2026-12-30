@@ -123,14 +123,29 @@ body[data-view="lights"] .site-header .connection-status {
   text-transform: capitalize;
 }
 
-.speaker-grid .card .speaker-host {
+.speaker-grid .card .speaker-details {
   margin: 12px 0 24px;
+}
+
+.speaker-grid .card .speaker-host {
+  margin: 0;
   color: var(--muted);
 }
 
-.speaker-rename-toggle {
-  min-height: 40px;
+.speaker-grid .card .speaker-play-together-summary {
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+}
+
+.speaker-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 12px;
+}
+
+.speaker-card-toggle {
+  min-height: 40px;
   padding: 0 16px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -140,18 +155,101 @@ body[data-view="lights"] .site-header .connection-status {
   cursor: pointer;
 }
 
-.speaker-rename-toggle:hover,
-.speaker-rename-row button:hover {
+.speaker-card-toggle:hover,
+.speaker-rename-row button:hover,
+.speaker-play-together-actions button:hover:not(:disabled) {
   background: var(--ink);
   color: var(--white);
 }
 
-.speaker-rename-form {
+.speaker-rename-form,
+.speaker-play-together-form {
   margin-top: 18px;
 }
 
-.speaker-rename-form[hidden] {
+.speaker-rename-form[hidden],
+.speaker-play-together-form[hidden] {
   display: none;
+}
+
+.speaker-play-together-form fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.speaker-play-together-form legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.1em;
+}
+
+.speaker-grid .card .speaker-play-together-hint {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+
+.speaker-play-together-options {
+  display: grid;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.speaker-grid .card .speaker-play-together-options p {
+  margin: 0;
+}
+
+.speaker-grid .card .speaker-play-together-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: inherit;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.speaker-play-together-option input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.speaker-play-together-option span {
+  overflow-wrap: anywhere;
+}
+
+.speaker-play-together-option .speaker-play-together-host {
+  color: var(--muted);
+}
+
+.speaker-play-together-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.speaker-play-together-actions button {
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
 }
 
 .speaker-rename-form label {

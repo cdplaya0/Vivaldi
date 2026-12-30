@@ -78,6 +78,24 @@ The Android app includes Wi-Fi/LAN discovery using both local DNS-SD/mDNS
 and a bounded `/24` subnet probe. Detected hosts can populate the Speaker IP
 field directly; discovery does not require entering an IP manually.
 
+## Play together
+
+Each speaker card on the System page has **Play together**. It lists the other
+speakers that speaker reaches over Beolink Multiroom. Tick the ones that should
+join in and select Save; the choice is stored in `data/speakers.json`. From then
+on, whenever the hub starts music on that speaker (a track, album or playlist,
+an Up Next rebuild, Play or resume, or a scene's source change), it waits until
+playback runs and then expands the Beolink session to each chosen speaker that
+is not already listening. Saving while music plays brings them in at once. If a
+chosen speaker is off or refuses, the music keeps playing on the first speaker
+and the hub logs a warning.
+
+Beolink Multiroom plays the same music on every speaker. Two identical
+speakers set up as a stereo pair in the Bang & Olufsen app play left and right
+channels as one speaker, so they need no Play together choice. If a stereo pair
+comes apart, the two speakers show up here as separate multiroom speakers:
+re-create the pair in the app for left and right channels, or use Play together.
+
 ## Interface design
 
 The web UI takes direction from the public Bang & Olufsen storefront: a

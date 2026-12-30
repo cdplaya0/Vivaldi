@@ -71,6 +71,47 @@ function requireHubToken(statusElement) {
   return null;
 }
 
+function listOfNames(names) {
+  if (names.length < 2) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+function playTogetherSummary(peers = []) {
+  if (!peers.length) return "";
+  const names = peers.map(peer => escapeMarkup(peer.name || "another speaker"));
+  return `<p class="speaker-play-together-summary">Plays together with ${listOfNames(names)}</p>`;
+}
+
+function playTogetherOptions(peers) {
+  if (!peers.length) return "<p>No other multiroom speakers found on your network.</p>";
+  return peers.map(peer => `
+    <label class="speaker-play-together-option">
+      <input type="checkbox" name="peer" value="${escapeMarkup(peer.jid)}" data-peer-name="${escapeMarkup(peer.name || "")}" ${peer.selected ? "checked" : ""}>
+      <span>${escapeMarkup(peer.name || "Unnamed speaker")}</span>
+      <span class="speaker-play-together-host">${escapeMarkup(peer.host || "Not reachable")}</span>
+    </label>`).join("");
+}
+
+async function openPlayTogether(form) {
+  const container = form.querySelector("[data-play-together-options]");
+  const saveButton = form.querySelector('button[type="submit"]');
+  // Save stays off until the list loads, so a failed read cannot save an empty choice.
+  saveButton.disabled = true;
+  container.textContent = "Looking for speakers...";
+  try {
+    const result = await api(`/speakers/${encodeURIComponent(form.dataset.playTogetherForm)}/play-together`);
+    container.innerHTML = playTogetherOptions(result.peers);
+    saveButton.disabled = false;
+  } catch (error) {
+    container.textContent = `Could not find multiroom speakers: ${error.message}`;
+  }
+}
+
+function closePlayTogether(speakerId) {
+  document.querySelector(`[data-play-together-form="${CSS.escape(speakerId)}"]`).hidden = true;
+  document.querySelector(`[data-play-together-toggle="${CSS.escape(speakerId)}"]`).setAttribute("aria-expanded", "false");
+}
+
 async function loadSpeakers() {
   try {
     const speakers = await api("/speakers");
@@ -87,7 +128,10 @@ async function loadSpeakers() {
           </div>
           <span class="speaker-source">${escapeMarkup(speaker.source || "No active source")}</span>
         </div>
-        <button type="button" class="speaker-rename-toggle" data-rename-toggle="${escapeMarkup(speaker.speaker_id)}" aria-expanded="false">Rename</button>
+        <div class="speaker-card-actions">
+          <button type="button" class="speaker-card-toggle" data-rename-toggle="${escapeMarkup(speaker.speaker_id)}" aria-expanded="false">Rename</button>
+          <button type="button" class="speaker-card-toggle" data-play-together-toggle="${escapeMarkup(speaker.speaker_id)}" aria-expanded="false">Play together</button>
+        </div>
         <form class="speaker-rename-form" data-rename-form="${escapeMarkup(speaker.speaker_id)}" hidden>
           <label for="speaker-name-${escapeMarkup(speaker.speaker_id)}">SPEAKER NAME</label>
           <div class="speaker-rename-row">
@@ -96,7 +140,21 @@ async function loadSpeakers() {
             <button type="button" class="speaker-rename-cancel" data-rename-cancel="${escapeMarkup(speaker.speaker_id)}">Cancel</button>
           </div>
         </form>
-        <p class="speaker-host">${escapeMarkup(speaker.host)}</p>
+        <form class="speaker-play-together-form" data-play-together-form="${escapeMarkup(speaker.speaker_id)}" hidden>
+          <fieldset>
+            <legend>PLAY TOGETHER WITH</legend>
+            <p class="speaker-play-together-hint">When Vivaldi starts music here, these speakers join in.</p>
+            <div class="speaker-play-together-options" data-play-together-options></div>
+          </fieldset>
+          <div class="speaker-play-together-actions">
+            <button type="submit" disabled>Save</button>
+            <button type="button" data-play-together-cancel="${escapeMarkup(speaker.speaker_id)}">Cancel</button>
+          </div>
+        </form>
+        <div class="speaker-details">
+          <p class="speaker-host">${escapeMarkup(speaker.host)}</p>
+          ${playTogetherSummary(speaker.play_together)}
+        </div>
         <label for="system-volume-${escapeMarkup(speaker.speaker_id)}">VOLUME <span data-volume-value="${escapeMarkup(speaker.speaker_id)}">${speaker.volume ?? 0}%</span></label>
         <input id="system-volume-${escapeMarkup(speaker.speaker_id)}" type="range" min="0" max="100" value="${speaker.volume ?? 0}" data-speaker="${escapeMarkup(speaker.speaker_id)}" aria-label="Volume for ${escapeMarkup(speaker.name || speaker.speaker_id)}" ${speaker.online ? "" : "disabled"}>
       </article>`).join("") || "<p>No speakers configured yet. Discover speakers below.</p>";
@@ -138,6 +196,21 @@ document.addEventListener("click", async event => {
     form.hidden = !form.hidden;
     renameToggle.setAttribute("aria-expanded", String(!form.hidden));
     if (!form.hidden) form.querySelector("input").focus();
+    return;
+  }
+
+  const playTogetherToggle = event.target.closest("[data-play-together-toggle]");
+  if (playTogetherToggle) {
+    const form = document.querySelector(`[data-play-together-form="${CSS.escape(playTogetherToggle.dataset.playTogetherToggle)}"]`);
+    form.hidden = !form.hidden;
+    playTogetherToggle.setAttribute("aria-expanded", String(!form.hidden));
+    if (!form.hidden) await openPlayTogether(form);
+    return;
+  }
+
+  const playTogetherCancel = event.target.closest("[data-play-together-cancel]");
+  if (playTogetherCancel) {
+    closePlayTogether(playTogetherCancel.dataset.playTogetherCancel);
     return;
   }
 
@@ -231,6 +304,39 @@ document.addEventListener("submit", async event => {
     }
   } catch (error) {
     systemStatus.textContent = `Could not rename speaker: ${error.message}`;
+    saveButton.disabled = false;
+  }
+});
+
+document.addEventListener("submit", async event => {
+  const form = event.target.closest("[data-play-together-form]");
+  if (!form) return;
+  event.preventDefault();
+  const token = requireHubToken(systemStatus);
+  if (!token) return;
+  const speakerId = form.dataset.playTogetherForm;
+  const speakerName = document.querySelector(`[data-speaker-name="${CSS.escape(speakerId)}"]`).textContent;
+  const saveButton = form.querySelector('button[type="submit"]');
+  const peers = [...form.querySelectorAll('input[name="peer"]:checked')]
+    .map(input => ({jid: input.value, name: input.dataset.peerName || null}));
+
+  saveButton.disabled = true;
+  try {
+    await api(`/speakers/${encodeURIComponent(speakerId)}/play-together`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BEO-TOKEN": token
+      },
+      body: JSON.stringify({peers})
+    });
+    const names = peers.map(peer => peer.name || "another speaker");
+    systemStatus.textContent = names.length
+      ? `${speakerName} now plays together with ${listOfNames(names)}.`
+      : `${speakerName} now plays on its own.`;
+    await loadSpeakers();
+  } catch (error) {
+    systemStatus.textContent = `Could not save play together: ${error.message}`;
     saveButton.disabled = false;
   }
 });
