@@ -683,6 +683,7 @@
 
 .search-kinds {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
 }
@@ -938,6 +939,12 @@
     min-height: 100svh;
     padding: 104px 22px 12px;
   }
+
+  #tidal-player:not([hidden]) {
+    /* The closed search drawer is pinned over the bottom of the player:
+       18px offset + 58px bar + 2px border + 16px gap above the speaker picker. */
+    padding-bottom: 94px;
+  }
 }
 
 @media (orientation: landscape) and (min-width: 601px) and (max-width: 760px) {
@@ -994,6 +1001,9 @@
   #tidal-player:not([hidden]) {
     justify-content: flex-start;
     padding-top: 18px;
+    /* The closed search drawer is pinned over the bottom of the player:
+       12px offset + 52px bar + 2px border + 16px gap above the speaker picker. */
+    padding-bottom: 82px;
   }
 
   .player-layout {
@@ -1041,25 +1051,34 @@
     font-size: 14px;
   }
 
+  .current-track-actions {
+    justify-content: center;
+  }
+
   .playback-controls {
     justify-content: center;
-    gap: clamp(8px, 3vw, 16px);
+    gap: clamp(4px, 2vw, 12px);
     margin-top: 18px;
   }
 
+  /* Six round controls are wider than a phone at full size, so they shrink
+     from these sizes to fit the row instead of being clipped at the edges. */
   .playback-controls button {
-    width: 56px;
-    min-width: 56px;
-    height: 56px;
-    min-height: 56px;
+    flex: 0 1 56px;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 1;
     font-size: 18px;
   }
 
   .playback-controls button.primary-control {
-    width: 72px;
-    min-width: 72px;
-    height: 72px;
-    min-height: 72px;
+    flex-basis: 72px;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    min-height: 0;
   }
 
   .search-drawer {

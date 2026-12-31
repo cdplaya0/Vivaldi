@@ -573,10 +573,6 @@ body[data-view="lights"] .site-header .connection-status {
     grid-row: 1;
   }
 
-  main {
-    width: min(100% - 28px, 1440px);
-  }
-
   .welcome-hero {
     min-height: 620px;
     min-height: min(700px, 78svh);
