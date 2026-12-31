@@ -112,7 +112,10 @@
   flex: 1 1 auto;
   flex-direction: column;
   justify-content: center;
-  padding: 26px 0 10px;
+  /* The closed search drawer is pinned over the bottom of the player, so the
+     bottom padding keeps the player clear of it: 18px offset + 58px bar +
+     2px border + 16px gap. */
+  padding: 26px 0 94px;
 }
 
 .player-layout {
@@ -939,12 +942,6 @@
     min-height: 100svh;
     padding: 104px 22px 12px;
   }
-
-  #tidal-player:not([hidden]) {
-    /* The closed search drawer is pinned over the bottom of the player:
-       18px offset + 58px bar + 2px border + 16px gap above the speaker picker. */
-    padding-bottom: 94px;
-  }
 }
 
 @media (orientation: landscape) and (min-width: 601px) and (max-width: 760px) {
@@ -1001,8 +998,7 @@
   #tidal-player:not([hidden]) {
     justify-content: flex-start;
     padding-top: 18px;
-    /* The closed search drawer is pinned over the bottom of the player:
-       12px offset + 52px bar + 2px border + 16px gap above the speaker picker. */
+    /* Clears the smaller phone drawer: 12px offset + 52px bar + 2px border + 16px gap. */
     padding-bottom: 82px;
   }
 
