@@ -467,20 +467,6 @@ body[data-view="lights"] .site-header .connection-status {
   color: var(--ink);
 }
 
-.scene-form .hue-toggle,
-.scene-form .hue-target {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.scene-form .hue-toggle input,
-.scene-form .hue-target input {
-  width: 20px;
-  min-height: 20px;
-  flex: none;
-}
-
 #hue-targets {
   display: grid;
   gap: 8px;
@@ -499,33 +485,6 @@ body[data-view="lights"] .site-header .connection-status {
   text-transform: uppercase;
 }
 
-.hue-beat {
-  display: grid;
-  gap: 10px;
-}
-
-.hue-beat button {
-  justify-self: start;
-  min-height: 44px;
-  padding: 0 18px;
-  cursor: pointer;
-}
-
-.hue-now {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: 34px;
-}
-
-.hue-schedule-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 8px 0;
-}
-
 .hue-days {
   display: inline-flex;
   flex-wrap: wrap;
@@ -537,18 +496,6 @@ body[data-view="lights"] .site-header .connection-status {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-}
-
-.hue-palette {
-  display: flex;
-  gap: 8px;
-}
-
-.hue-swatch {
-  width: 34px;
-  height: 34px;
-  border: 1px solid rgb(23 23 21 / 0.15);
-  border-radius: 50%;
 }
 
 @media (max-width: 760px) {
@@ -1074,7 +1021,8 @@ body[data-focus-mode="true"] .player-layout {
   accent-color: var(--accent);
 }
 
-#display-sleep-enabled {
+#display-sleep-enabled,
+.switch {
   appearance: none;
   position: relative;
   width: 44px;
@@ -1085,7 +1033,8 @@ body[data-focus-mode="true"] .player-layout {
   transition: background 160ms ease;
 }
 
-#display-sleep-enabled::after {
+#display-sleep-enabled::after,
+.switch::after {
   position: absolute;
   top: 3px;
   left: 3px;
@@ -1098,11 +1047,13 @@ body[data-focus-mode="true"] .player-layout {
   transition: transform 160ms ease;
 }
 
-#display-sleep-enabled:checked {
+#display-sleep-enabled:checked,
+.switch:checked {
   background: var(--accent);
 }
 
-#display-sleep-enabled:checked::after {
+#display-sleep-enabled:checked::after,
+.switch:checked::after {
   transform: translateX(18px);
 }
 
@@ -2044,4 +1995,272 @@ body[data-focus-mode="true"] .player-layout {
   .shelf-item {
     flex-basis: auto;
   }
+
+}
+
+/* Lights page */
+.hue-sync-form,
+.hue-effects,
+.hue-scenes-section,
+.hue-automations {
+  display: grid;
+  gap: 14px;
+}
+
+/* Mobile-first: 32 px between the lead card, effects, scenes and automations. */
+.hue-sync-form {
+  gap: 32px;
+}
+
+.hue-effects > h2,
+.hue-scenes-section > h2,
+.hue-heading-row h2 {
+  margin: 0;
+}
+
+.hue-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hue-heading-row .text-button {
+  margin-right: -8px;
+}
+
+.hue-lead {
+  display: grid;
+  gap: 12px;
+  padding: 22px;
+}
+
+.hue-lead h2 {
+  margin: 0;
+}
+
+.hue-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.hue-row .row-text {
+  gap: 2px;
+}
+
+.app-page input.switch {
+  width: 44px;
+  height: 26px;
+  min-height: 26px;
+}
+
+.hue-palette {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.hue-swatch {
+  height: 56px;
+  border: 1px solid rgb(23 23 21 / 0.08);
+  border-radius: 12px;
+}
+
+.hue-swatch.is-empty {
+  background: var(--paper-deep);
+}
+
+.hue-track {
+  min-height: 18px;
+  margin: -6px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.hue-where {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.hue-change-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.hue-change-panel[hidden] {
+  display: none;
+}
+
+#hue-targets {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+#hue-targets legend {
+  padding: 0;
+  margin-bottom: 6px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hue-rows {
+  padding: 0 22px;
+}
+
+.hue-rows > * + * {
+  border-top: 1px solid var(--line);
+}
+
+.hue-effect {
+  padding: 8px 0;
+}
+
+.hue-effect-slider {
+  margin: 0 0 8px;
+}
+
+.hue-effect-slider[hidden] {
+  display: none;
+}
+
+.hue-note {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.hue-note[hidden] {
+  display: none;
+}
+
+.hue-fold > summary {
+  min-height: 40px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.hue-fold[open] > summary {
+  margin-bottom: 8px;
+}
+
+.hue-single-lights {
+  margin-top: 4px;
+}
+
+.hue-footer {
+  display: flex;
+  margin-top: -8px;
+  min-height: 28px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hue-saved {
+  min-height: 20px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.hue-scene-group + .hue-scene-group {
+  margin-top: 10px;
+}
+
+.hue-scene-group .hue-group {
+  margin: 0 0 8px;
+}
+
+.hue-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.hue-chip {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--white);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.hue-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.hue-chip.is-more {
+  border-style: dashed;
+  color: var(--ink-soft);
+}
+
+.hue-chip.is-done {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--white);
+}
+
+.hue-rule-row {
+  cursor: pointer;
+}
+
+.hue-chevron {
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg);
+  transition: transform 160ms ease;
+}
+
+.hue-rule-row[aria-expanded="true"] .hue-chevron {
+  transform: rotate(225deg);
+}
+
+.hue-rule-editor {
+  display: grid;
+  gap: 12px;
+  padding: 0 0 16px;
+}
+
+.hue-rule-editor[hidden] {
+  display: none;
+}
+
+.hue-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.hue-bridge {
+  margin-top: 40px;
+}
+
+.hue-bridge .hue-row {
+  padding: 0;
+}
+
+.hue-footer .text-button {
+  min-height: 28px;
 }

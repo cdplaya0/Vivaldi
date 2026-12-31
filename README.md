@@ -261,8 +261,10 @@ album art whenever the track changes. Hue scenes can be activated from the same
 page. Changes require the hub control token saved on the System page.
 
 Optional extras: color rotation with fades, pulsing, microphone beat sync
-(needs `localhost` or HTTPS), and **Scene triggers** that activate a Hue scene
+(needs `localhost` or HTTPS), and **Automations** that activate a Hue scene
 when music has stopped for a chosen delay or at scheduled times and weekdays.
+Sync settings and automations save as you change them. The bridge address and
+Disconnect bridge are in the Bridge fold at the bottom of Lights.
 
 Albums, playlists and artists open detail pages from search.
 

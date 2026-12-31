@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/static/styles-base.css?v=3">
   <link rel="stylesheet" href="/static/styles-listen.css?v=3">
   <link rel="stylesheet" href="/static/styles-swipe.css?v=2">
-  <link rel="stylesheet" href="/static/styles-pages.css?v=7">
+  <link rel="stylesheet" href="/static/styles-pages.css?v=8">
   <link rel="stylesheet" href="/static/styles-focus.css?v=1">
 </head>
 <body>
@@ -461,52 +461,98 @@
             </div>
           </form>
           <div id="hue-main" hidden>
-            <form id="hue-sync" class="scene-form">
-              <h2>Sync to music</h2>
-              <label class="check-row hue-toggle"><input type="checkbox" name="enabled"> Match lights to the playing album art</label>
-              <label>Speaker <select name="speaker_id"></select></label>
-              <label class="slider-row">Brightness <output id="hue-brightness-value">80%</output>
-                <input name="brightness" type="range" min="1" max="100" step="1" value="80"></label>
-              <label class="slider-row">Fade time <output id="hue-fade-value">2 s</output>
-                <input name="fade" type="range" min="0" max="10" step="0.5" value="2"></label>
-              <label class="check-row hue-toggle"><input type="checkbox" name="pulse"> Pulse the lights to the song's tempo</label>
-              <label class="slider-row">Pulse depth <output id="hue-depth-value">40%</output>
-                <input name="pulse_depth" type="range" min="10" max="80" step="5" value="40"></label>
-              <label class="check-row hue-toggle"><input type="checkbox" name="rotate"> Slowly fade colors from light to light</label>
-              <label class="slider-row">Rotate every <output id="hue-rotate-value">20 s</output>
-                <input name="rotate_seconds" type="range" min="4" max="120" step="2" value="20"></label>
-              <div class="hue-beat">
-                <button type="button" id="hue-beat-toggle" class="outline-button">Start beat sync (microphone)</button>
-                <label class="slider-row">Sensitivity <output id="hue-beat-value">5</output>
-                  <input id="hue-beat-sensitivity" type="range" min="1" max="10" step="1" value="5"></label>
-                <span id="hue-beat-status" aria-live="polite"></span>
-              </div>
-              <fieldset id="hue-targets"><legend>Rooms and lights to sync</legend></fieldset>
-              <div class="hue-now">
+            <form id="hue-sync" class="hue-sync-form">
+              <div class="tile hue-lead">
+                <div class="hue-row">
+                  <span class="row-text">
+                    <h2>Follow the music</h2>
+                    <span class="row-sub" id="hue-lead-sub">Match the lights to the album art</span>
+                  </span>
+                  <input type="checkbox" name="enabled" class="switch" aria-label="Follow the music">
+                </div>
                 <div id="hue-palette" class="hue-palette" aria-label="Current colors"></div>
-                <span id="hue-track"></span>
+                <p id="hue-track" class="hue-track"></p>
+                <label class="slider-row">Brightness <output id="hue-brightness-value">80%</output>
+                  <input name="brightness" type="range" min="1" max="100" step="1" value="80"></label>
+                <div class="hue-row hue-where">
+                  <span class="row-text">
+                    <span class="row-name">Speaker and lights</span>
+                    <span class="row-sub" id="hue-where-sub"></span>
+                  </span>
+                  <button type="button" class="text-button" id="hue-change" aria-expanded="false" aria-controls="hue-change-panel">Change</button>
+                </div>
+                <div id="hue-change-panel" class="hue-change-panel" hidden>
+                  <label>Speaker <select name="speaker_id"></select></label>
+                  <fieldset id="hue-targets"><legend>Rooms and zones to sync</legend></fieldset>
+                </div>
+                <div class="hue-footer">
+                  <span id="hue-saved" class="hue-saved" aria-live="polite"></span>
+                  <button type="button" class="text-button" id="hue-sync-now">Sync now</button>
+                </div>
               </div>
-              <div class="scene-toolbar">
-                <button type="submit" class="primary-button">Save</button>
-                <button type="button" class="outline-button" id="hue-sync-now">Sync now</button>
+
+              <section class="hue-effects" aria-labelledby="hue-effects-title">
+                <h2 id="hue-effects-title">Effects</h2>
+                <div class="tile hue-rows">
+                  <div class="hue-effect">
+                    <label class="hue-row">
+                      <span class="row-text"><span class="row-name">Rotate colors</span>
+                        <span class="row-sub" id="hue-rotate-sub">Fade colors from light to light</span></span>
+                      <input type="checkbox" name="rotate" class="switch">
+                    </label>
+                    <label class="slider-row hue-effect-slider" id="hue-rotate-slider" hidden>Interval <output id="hue-rotate-value">20 s</output>
+                      <input name="rotate_seconds" type="range" min="4" max="120" step="2" value="20"></label>
+                  </div>
+                  <div class="hue-effect">
+                    <label class="hue-row">
+                      <span class="row-text"><span class="row-name">Pulse to the tempo</span>
+                        <span class="row-sub">Brighten and dim with the beat</span></span>
+                      <input type="checkbox" name="pulse" class="switch">
+                    </label>
+                    <label class="slider-row hue-effect-slider" id="hue-depth-slider" hidden>Depth <output id="hue-depth-value">40%</output>
+                      <input name="pulse_depth" type="range" min="10" max="80" step="5" value="40"></label>
+                  </div>
+                  <div class="hue-effect">
+                    <label class="hue-row">
+                      <span class="row-text"><span class="row-name">Listen with this device's microphone</span>
+                        <span class="row-sub">Flash the lights on bass hits while this page stays open</span></span>
+                      <input type="checkbox" id="hue-beat-toggle" class="switch" data-local>
+                    </label>
+                    <label class="slider-row hue-effect-slider" id="hue-beat-slider" hidden>Sensitivity <output id="hue-beat-value">5</output>
+                      <input id="hue-beat-sensitivity" type="range" min="1" max="10" step="1" value="5" data-local></label>
+                    <p id="hue-beat-status" class="hue-note" aria-live="polite" hidden></p>
+                  </div>
+                </div>
+                <details class="hue-fold">
+                  <summary>Advanced</summary>
+                  <label class="slider-row">Fade time <output id="hue-fade-value">2 s</output>
+                    <input name="fade" type="range" min="0" max="10" step="0.5" value="2"></label>
+                </details>
+              </section>
+            </form>
+
+            <section class="hue-scenes-section" aria-labelledby="hue-scenes-title">
+              <h2 id="hue-scenes-title">Hue scenes</h2>
+              <div id="hue-scenes" class="hue-scenes"></div>
+            </section>
+
+            <section class="hue-automations" aria-labelledby="hue-automations-title">
+              <div class="hue-heading-row">
+                <h2 id="hue-automations-title">Automations</h2>
+                <button type="button" class="text-button" id="hue-schedule-add">Add</button>
+              </div>
+              <div id="hue-triggers" class="tile hue-rows"></div>
+              <p id="hue-trigger-status" class="hue-saved" role="status"></p>
+            </section>
+
+            <details class="hue-fold hue-bridge" id="hue-bridge">
+              <summary>Bridge</summary>
+              <div class="hue-row">
+                <span class="row-text"><span class="row-name">Hue Bridge</span>
+                  <span class="row-sub" id="hue-bridge-host"></span></span>
                 <button type="button" class="text-button is-danger" id="hue-disconnect">Disconnect bridge</button>
               </div>
-            </form>
-            <form id="hue-triggers" class="scene-form">
-              <h2>Scene triggers</h2>
-              <label>When music stops, activate
-                <select name="stop_scene"></select></label>
-              <label class="slider-row">After <output id="hue-stop-delay-value">2 min</output>
-                <input name="stop_delay" type="range" min="10" max="1800" step="10" value="120"></label>
-              <fieldset id="hue-schedule"><legend>Daily schedule</legend></fieldset>
-              <div class="scene-toolbar">
-                <button type="button" class="outline-button" id="hue-schedule-add">Add time</button>
-                <button type="submit" class="primary-button">Save triggers</button>
-              </div>
-              <p id="hue-trigger-status" role="status"></p>
-            </form>
-            <h2>Hue scenes</h2>
-            <div id="hue-scenes" class="scene-list"></div>
+            </details>
           </div>
         </section>
       </div>
@@ -543,7 +589,7 @@
   <script src="/static/access-code.js?v=1"></script>
   <script src="/static/app.js?v=restore-3"></script>
   <script src="/static/scenes.js?v=7"></script>
-  <script src="/static/hue.js?v=7"></script>
+  <script src="/static/hue.js?v=8"></script>
   <script src="/static/tidal-core.js?v=2"></script>
   <script src="/static/tidal-playback.js?v=2"></script>
   <script src="/static/tidal-queue.js?v=1"></script>
