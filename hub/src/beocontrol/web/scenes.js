@@ -13,13 +13,13 @@ async function loadScenes() {
   try {
     savedScenes = await api("/scenes");
     document.querySelector("#scenes").innerHTML = savedScenes.map(scene => `
-      <article class="card">
-        <strong>${escapeMarkup(scene.name)}</strong>
-        <div class="scene-toolbar">
-          <button type="button" data-apply="${escapeMarkup(scene.id)}">Apply</button>
-          <button type="button" data-scene-favorite="${escapeMarkup(scene.id)}" aria-pressed="${scene.favorite ? "true" : "false"}">${scene.favorite ? "Remove favorite" : "Favorite"}</button>
-          <button type="button" data-scene-edit="${escapeMarkup(scene.id)}">Edit</button>
-          <button type="button" data-scene-delete="${escapeMarkup(scene.id)}">Delete</button>
+      <article class="card list-row">
+        <strong class="row-name">${escapeMarkup(scene.name)}</strong>
+        <div class="row-actions">
+          <button type="button" class="outline-button" data-apply="${escapeMarkup(scene.id)}">Apply</button>
+          <button type="button" class="text-button" data-scene-favorite="${escapeMarkup(scene.id)}" aria-pressed="${scene.favorite ? "true" : "false"}">${scene.favorite ? "Remove favorite" : "Favorite"}</button>
+          <button type="button" class="text-button" data-scene-edit="${escapeMarkup(scene.id)}">Edit</button>
+          <button type="button" class="text-button is-danger" data-scene-delete="${escapeMarkup(scene.id)}">Delete</button>
         </div>
       </article>`).join("") || "<p>No scenes configured yet.</p>";
     return true;
@@ -54,7 +54,7 @@ function addSceneAction(action = {}) {
     <label>Volume (0–100) <input name="volume" type="number" min="0" max="100" step="1" value="${escapeMarkup(action.volume ?? "")}"></label>
     <label>Source ID <input name="source" value="${escapeMarkup(action.source ?? "")}" placeholder="Leave unchanged"></label>
     ${action.sound || action.grouping || action.fade_seconds ? "<p>Other existing settings are preserved when saving.</p>" : ""}
-    <button type="button" class="outline-button" data-scene-remove-action>Remove speaker</button>`;
+    <button type="button" class="text-button is-danger" data-scene-remove-action>Remove speaker</button>`;
   sceneActions.append(row);
 }
 

@@ -12,46 +12,6 @@
   --hero-black: #171614;
 }
 
-#control-access-section {
-  margin-top: 40px;
-  padding: clamp(26px, 4vw, 44px);
-  border: 1px solid rgb(23 23 21 / 0.06);
-  border-radius: 14px;
-  background: var(--paper-deep);
-}
-
-#control-access-title {
-  margin: 0;
-  font-size: clamp(30px, 4vw, 42px);
-  font-weight: 450;
-  letter-spacing: -0.045em;
-}
-
-#control-access-section #hub-token-form {
-  max-width: 620px;
-  margin-top: 0;
-}
-
-#control-access-section #hub-token-form label {
-  color: var(--ink-soft);
-}
-
-#control-access-section .token-row input {
-  border-color: var(--line);
-  background: var(--paper);
-  color: var(--ink);
-}
-
-#control-access-section .token-save {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--white);
-}
-
-#control-access-section #hub-token-status {
-  color: var(--muted);
-}
-
 * {
   box-sizing: border-box;
 }
@@ -782,10 +742,6 @@ input[type="password"] {
 .secondary-button {
   border-color: var(--line);
   background: transparent;
-}
-
-#discovery-section {
-  background: var(--paper-deep);
 }
 
 #discovered .card {

@@ -62,7 +62,7 @@ secrets.
 ## Speaker discovery
 
 The hub can detect speakers by mDNS and scan the local `/24` Wi-Fi/LAN subnet.
-Open the web UI and use **Detect speakers on Wi-Fi/LAN**.
+Open the web UI and use **Find speakers**.
 
 Write routes (anything that changes state) require the `X-BEO-TOKEN` header, checked in
 constant time by one shared dependency. Read-only routes stay open because the hub is a
@@ -101,7 +101,7 @@ re-create the pair in the app for left and right channels, or use Play together.
 The web UI takes direction from the public Bang & Olufsen storefront: a
 full-bleed cinematic hero, restrained centered navigation, warm light editorial
 sections, large quiet typography, generous whitespace, subtle materials, and
-minimal outlined controls. Speaker controls, album art, and scenes remain
+minimal outlined controls with one filled button per view. Speaker controls, album art, and scenes remain
 functional and readable within that treatment. The design is an independent
 interpretation; it does not use B&O logos, product photography, or imply
 affiliation.

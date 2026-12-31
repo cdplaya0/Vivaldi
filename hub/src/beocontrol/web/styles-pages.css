@@ -65,9 +65,7 @@ body[data-view="lights"] .site-header .connection-status {
 
 #speakers-section,
 #scenes-section,
-#lights-section,
-#control-access-section,
-#discovery-section {
+#lights-section {
   padding: 0;
   scroll-margin-top: 24px;
 }
@@ -84,8 +82,7 @@ body[data-view="lights"] .site-header .connection-status {
 
 #speakers-section .section-heading,
 #scenes-section .section-heading,
-#lights-section .section-heading,
-#control-access-section .section-heading {
+#lights-section .section-heading {
   margin-bottom: 30px;
 }
 
@@ -329,18 +326,6 @@ body[data-view="lights"] .site-header .connection-status {
   opacity: 0.45;
 }
 
-#discovery-section {
-  margin-top: 68px;
-  padding: clamp(26px, 4vw, 44px);
-  border: 1px solid rgb(23 23 21 / 0.06);
-  border-radius: 14px;
-  background: var(--paper-deep);
-}
-
-#discovery-section .section-heading {
-  margin-bottom: 24px;
-}
-
 #display-sleep-section {
   margin-top: 40px;
 }
@@ -410,10 +395,6 @@ body[data-view="lights"] .site-header .connection-status {
 .display-sleep-hint {
   margin-top: 18px;
   font-size: 13px;
-}
-
-#discovery-title {
-  font-size: clamp(30px, 4vw, 42px);
 }
 
 #discovered {
@@ -606,9 +587,6 @@ body[data-view="lights"] .site-header .connection-status {
     padding: 112px 24px 54px;
   }
 
-  #discovery-section {
-    margin-top: 46px;
-  }
 }
 
 @media (max-width: 600px) {
@@ -629,11 +607,6 @@ body[data-view="lights"] .site-header .connection-status {
   }
 
   .speaker-grid .card {
-    padding: 22px;
-  }
-
-  #discovery-section {
-    margin-top: 36px;
     padding: 22px;
   }
 
@@ -818,4 +791,467 @@ body[data-focus-mode="true"] .player-layout {
   width: 100%;
   height: 100%;
   margin: 0;
+}
+
+/* ---- Shared look for Favorites, System, Scenes and Lights ---- */
+
+.app-page[data-page="system"] label,
+.app-page[data-page="favorites"] label,
+.app-page[data-page="scenes"] label,
+.app-page[data-page="lights"] label,
+.app-page[data-page="system"] legend,
+.app-page[data-page="scenes"] legend,
+.app-page[data-page="lights"] legend {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.app-page[data-page="system"] h1,
+.app-page[data-page="favorites"] h1,
+.app-page[data-page="scenes"] h1,
+.app-page[data-page="lights"] h1 {
+  margin: 0;
+  font-size: clamp(38px, 5vw, 58px);
+  font-weight: 450;
+  letter-spacing: -0.055em;
+  line-height: 1.04;
+}
+
+.app-page[data-page="system"] h2,
+.app-page[data-page="favorites"] h2,
+.app-page[data-page="scenes"] h2,
+.app-page[data-page="lights"] h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+/* About 40 px between sections, 14 px inside a group. */
+.system-page-content > section + section,
+.system-page-content > .favorites-section,
+#hue-main > * + * {
+  margin-top: 40px;
+}
+
+#health-section,
+#music-sleep-section,
+.favorites-section {
+  margin-bottom: 0;
+}
+
+.section-heading {
+  margin-bottom: 14px;
+}
+
+.section-heading > p:not(.eyebrow) {
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.page-status,
+.system-page-content [role="status"] {
+  margin: 0 0 14px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.system-page-content [role="status"]:empty {
+  display: none;
+}
+
+/* Buttons: one filled pill per view, outlined for secondary, text for tertiary. */
+.primary-button,
+.token-save {
+  min-height: 44px;
+  padding: 0 22px;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--white);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+
+.primary-button:hover,
+.token-save:hover {
+  background: #393833;
+}
+
+.system-page-content .outline-button,
+.system-page-content [data-add-speaker] {
+  min-height: 40px;
+  padding: 0 18px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.text-button {
+  min-height: 40px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.text-button:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.text-button.is-danger {
+  color: #9a4a3f;
+}
+
+.text-button.is-danger:hover {
+  color: #7a352c;
+}
+
+/* Tile: white card, radius 14, the speaker card shadow. */
+.tile,
+.speaker-grid .card,
+.scene-form {
+  border: 1px solid rgb(23 23 21 / 0.06);
+  border-radius: 14px;
+  background: var(--white);
+  box-shadow: 0 16px 42px rgb(23 23 21 / 0.055);
+}
+
+.scene-form {
+  gap: 14px;
+  margin: 14px 0 0;
+  padding: 22px;
+}
+
+#control-access-section #hub-token-form {
+  max-width: 620px;
+  margin-top: 0;
+  padding: 22px;
+  border: 1px solid rgb(23 23 21 / 0.06);
+  border-radius: 14px;
+  background: var(--white);
+  box-shadow: 0 16px 42px rgb(23 23 21 / 0.055);
+}
+
+#control-access-section #hub-token-form label {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.token-row {
+  gap: 8px;
+}
+
+.token-row input {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.app-page select,
+.app-page input[type="search"],
+.app-page input[type="text"],
+.app-page input[type="number"],
+.app-page input:not([type]) {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  font-size: 14px;
+}
+
+/* List row */
+.list-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  min-height: 60px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.scene-list .card.list-row {
+  padding: 10px 0;
+}
+
+.scene-list .card.list-row:last-child {
+  border-bottom: 0;
+}
+
+.row-text {
+  display: grid;
+  min-width: 0;
+}
+
+.row-name {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.row-sub {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+}
+
+#scenes-section .scene-list button {
+  min-width: 0;
+  min-height: 40px;
+}
+
+.scene-list strong {
+  font-size: 15px;
+}
+
+.scene-toolbar {
+  align-items: center;
+  gap: 8px 12px;
+}
+
+/* Switch and checkbox, painted in the accent colour. */
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+
+.app-page input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+#display-sleep-enabled {
+  appearance: none;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--line);
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+
+#display-sleep-enabled::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--white);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  content: "";
+  transition: transform 160ms ease;
+}
+
+#display-sleep-enabled:checked {
+  background: var(--accent);
+}
+
+#display-sleep-enabled:checked::after {
+  transform: translateX(18px);
+}
+
+.app-page input[type="radio"] {
+  accent-color: var(--accent);
+}
+
+/* Range slider */
+.slider-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+}
+
+.slider-row output {
+  color: var(--muted);
+  font-size: 13px;
+  text-align: right;
+}
+
+.slider-row input[type="range"] {
+  grid-column: 1 / -1;
+}
+
+.app-page input[type="range"] {
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* Inner groups and speaker tiles */
+#hue-targets,
+.scene-action {
+  border-radius: 10px;
+}
+
+.hue-group {
+  margin: 10px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.hue-days label {
+  display: inline-flex;
+  font-size: 13px;
+}
+
+.speaker-grid {
+  gap: 14px;
+}
+
+.speaker-grid .card .speaker-state {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.speaker-grid .card > label {
+  font-size: 14px;
+}
+
+.speaker-play-together-form legend,
+.speaker-rename-form label {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.speaker-grid .card .speaker-play-together-option {
+  border-radius: 10px;
+}
+
+.speaker-play-together-option input {
+  accent-color: var(--accent);
+}
+
+.speaker-card-actions .outline-button {
+  min-height: 36px;
+}
+
+.speaker-rename-row button,
+.speaker-play-together-actions button {
+  min-height: 44px;
+}
+
+#discovered {
+  margin-top: 14px;
+}
+
+#discovered .discovered-card {
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+
+#fullscreen-toggle {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+@media (max-width: 760px) {
+  .site-header {
+    padding-top: 12px;
+  }
+}
+
+@media (max-width: 600px) {
+  .system-page-content > section + section,
+  .system-page-content > .favorites-section,
+  #hue-main > * + * {
+    margin-top: 32px;
+  }
+
+  .scene-form {
+    padding: 18px;
+  }
+}
+
+/* Text links inside lists must beat the outlined-pill rule for .scene-list buttons. */
+.scene-list .text-button,
+#scenes-section .scene-list .text-button,
+.scene-list .text-button:hover {
+  min-height: 40px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+#scenes-section .scene-list .text-button.is-danger,
+.scene-list .text-button.is-danger,
+.scene-list .text-button.is-danger:hover {
+  color: #9a4a3f;
+}
+
+.scene-list .text-button:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.scene-list .outline-button:hover {
+  background: var(--ink);
+  color: var(--white);
+}
+
+.text-button {
+  margin-left: -8px;
+}
+
+.row-actions .text-button,
+.scene-toolbar .text-button {
+  margin-left: 0;
+}
+
+@media (max-width: 600px) {
+  #scenes-section .scene-list .card.list-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 0;
+  }
+
+  .row-actions {
+    justify-content: flex-start;
+  }
 }

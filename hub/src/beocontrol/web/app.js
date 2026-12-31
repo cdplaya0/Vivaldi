@@ -136,33 +136,33 @@ async function loadSpeakers() {
           <span class="speaker-source">${escapeMarkup(speaker.source || "No active source")}</span>
         </div>
         <div class="speaker-card-actions">
-          <button type="button" class="speaker-card-toggle" data-rename-toggle="${escapeMarkup(speaker.speaker_id)}" aria-expanded="false">Rename</button>
-          <button type="button" class="speaker-card-toggle" data-play-together-toggle="${escapeMarkup(speaker.speaker_id)}" aria-expanded="false">Play together</button>
+          <button type="button" class="outline-button" data-rename-toggle="${escapeMarkup(speaker.speaker_id)}" aria-expanded="false">Rename</button>
+          <button type="button" class="outline-button" data-play-together-toggle="${escapeMarkup(speaker.speaker_id)}" aria-expanded="false">Play together</button>
         </div>
         <form class="speaker-rename-form" data-rename-form="${escapeMarkup(speaker.speaker_id)}" hidden>
-          <label for="speaker-name-${escapeMarkup(speaker.speaker_id)}">SPEAKER NAME</label>
+          <label for="speaker-name-${escapeMarkup(speaker.speaker_id)}">Speaker name</label>
           <div class="speaker-rename-row">
             <input id="speaker-name-${escapeMarkup(speaker.speaker_id)}" name="name" type="text" maxlength="80" autocomplete="off" required value="${escapeMarkup(speaker.name || speaker.speaker_id)}">
-            <button type="submit">Save</button>
-            <button type="button" class="speaker-rename-cancel" data-rename-cancel="${escapeMarkup(speaker.speaker_id)}">Cancel</button>
+            <button type="submit" class="primary-button">Save</button>
+            <button type="button" class="speaker-rename-cancel text-button" data-rename-cancel="${escapeMarkup(speaker.speaker_id)}">Cancel</button>
           </div>
         </form>
         <form class="speaker-play-together-form" data-play-together-form="${escapeMarkup(speaker.speaker_id)}" hidden>
           <fieldset>
-            <legend>PLAY TOGETHER WITH</legend>
+            <legend>Play together with</legend>
             <p class="speaker-play-together-hint">When Vivaldi starts music here, these speakers join in.</p>
             <div class="speaker-play-together-options" data-play-together-options></div>
           </fieldset>
           <div class="speaker-play-together-actions">
-            <button type="submit" disabled>Save</button>
-            <button type="button" data-play-together-cancel="${escapeMarkup(speaker.speaker_id)}">Cancel</button>
+            <button type="submit" class="primary-button" disabled>Save</button>
+            <button type="button" class="text-button" data-play-together-cancel="${escapeMarkup(speaker.speaker_id)}">Cancel</button>
           </div>
         </form>
         <div class="speaker-details">
           <p class="speaker-host">${escapeMarkup(speaker.host)}</p>
           ${playTogetherSummary(speaker.play_together)}
         </div>
-        <label for="system-volume-${escapeMarkup(speaker.speaker_id)}">VOLUME <span data-volume-value="${escapeMarkup(speaker.speaker_id)}">${speaker.volume ?? 0}%</span></label>
+        <label for="system-volume-${escapeMarkup(speaker.speaker_id)}">Volume <span data-volume-value="${escapeMarkup(speaker.speaker_id)}">${speaker.volume ?? 0}%</span></label>
         <input id="system-volume-${escapeMarkup(speaker.speaker_id)}" type="range" min="0" max="100" value="${speaker.volume ?? 0}" data-speaker="${escapeMarkup(speaker.speaker_id)}" aria-label="Volume for ${escapeMarkup(speaker.name || speaker.speaker_id)}" ${speaker.online ? "" : "disabled"}>
       </article>`).join("") || "<p>No speakers configured yet. Discover speakers below.</p>";
     return true;
@@ -370,7 +370,7 @@ document.querySelector("#discover").addEventListener("click", async event => {
     systemStatus.textContent = `Speaker discovery failed: ${error.message}`;
   } finally {
     button.disabled = false;
-    button.textContent = "Detect speakers on Wi-Fi/LAN";
+    button.textContent = "Find speakers";
   }
 });
 

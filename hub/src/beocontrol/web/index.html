@@ -8,10 +8,10 @@
   <meta name="theme-color" content="#15389b">
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
-  <link rel="stylesheet" href="/static/styles-base.css?v=2">
+  <link rel="stylesheet" href="/static/styles-base.css?v=3">
   <link rel="stylesheet" href="/static/styles-listen.css?v=3">
   <link rel="stylesheet" href="/static/styles-swipe.css?v=2">
-  <link rel="stylesheet" href="/static/styles-pages.css?v=4">
+  <link rel="stylesheet" href="/static/styles-pages.css?v=6">
   <link rel="stylesheet" href="/static/styles-focus.css?v=1">
 </head>
 <body>
@@ -291,11 +291,9 @@
     <section id="favorites-page" class="app-page" data-page="favorites" hidden>
       <div class="system-page-content">
         <div class="section-heading">
-          <p class="eyebrow">YOUR SHORTCUTS</p>
           <h1>Favorites</h1>
-          <p>Quick access to saved music and favorite scenes.</p>
         </div>
-        <button id="favorites-refresh" type="button" class="outline-button">Refresh favorites</button>
+        <button id="favorites-refresh" type="button" class="text-button">Refresh</button>
         <section class="favorites-section" aria-labelledby="favorite-scenes-title">
           <h2 id="favorite-scenes-title">Scenes</h2>
           <p id="favorite-scenes-status" role="status"></p>
@@ -305,41 +303,36 @@
           <h2 id="favorite-albums-title">Saved albums</h2>
           <p id="favorite-albums-status" role="status"></p>
           <div id="favorite-albums" class="scene-list"></div>
-          <button type="button" class="outline-button" data-favorites-browse="albums">Browse all albums</button>
+          <button type="button" class="text-button" data-favorites-browse="albums">Browse all albums</button>
         </section>
         <section class="favorites-section" aria-labelledby="favorite-playlists-title">
           <h2 id="favorite-playlists-title">Saved playlists</h2>
           <p id="favorite-playlists-status" role="status"></p>
           <div id="favorite-playlists" class="scene-list"></div>
-          <button type="button" class="outline-button" data-favorites-browse="playlists">Browse all playlists</button>
+          <button type="button" class="text-button" data-favorites-browse="playlists">Browse all playlists</button>
         </section>
       </div>
     </section>
     <section id="system-page" class="app-page" data-page="system" hidden>
       <div class="system-page-content">
-        <section id="health-section" aria-labelledby="health-title">
-          <div class="section-heading">
-            <p class="eyebrow">CONNECTIONS</p>
-            <h1 id="health-title">System health</h1>
-            <p>Check your hub, speakers, Hue bridge, and Tidal account.</p>
-          </div>
-          <button id="health-refresh" type="button" class="outline-button">Check connections</button>
-          <div id="health-results" class="scene-list" aria-live="polite"></div>
-        </section>
         <section id="speakers-section" aria-labelledby="speakers-title">
           <div class="section-heading">
-            <p class="eyebrow">YOUR SYSTEM</p>
             <h1 id="speakers-title">Speakers</h1>
-            <p>Manage your speakers and find new ones on your network.</p>
           </div>
           <p id="system-status" class="page-status" role="status"></p>
           <div id="speakers" class="speaker-grid"></div>
         </section>
+        <section id="health-section" aria-labelledby="health-title">
+          <div class="section-heading">
+            <h2 id="health-title">Connections</h2>
+          </div>
+          <button id="health-refresh" type="button" class="text-button">Check connections</button>
+          <div id="health-results" class="scene-list" aria-live="polite"></div>
+        </section>
         <section id="music-sleep-section" aria-labelledby="music-sleep-title">
           <div class="section-heading">
-            <p class="eyebrow">LISTENING TIMER</p>
             <h2 id="music-sleep-title">Sleep timer</h2>
-            <p>Fade the speaker during the last minute, stop playback, then restore its volume.</p>
+            <p>Fades the speaker during the last minute, then stops.</p>
           </div>
           <form id="music-sleep-form" class="scene-form">
             <label for="music-sleep-speaker">Speaker</label>
@@ -354,46 +347,41 @@
               <option value="120">2 hours</option>
             </select>
             <div class="scene-toolbar">
-              <button type="submit" class="outline-button">Set timer</button>
-              <button id="music-sleep-cancel" type="button" class="outline-button" disabled>Cancel timer</button>
+              <button type="submit" class="primary-button">Set timer</button>
+              <button id="music-sleep-cancel" type="button" class="text-button" disabled>Cancel timer</button>
             </div>
             <p id="music-sleep-status" role="status">Choose an online speaker.</p>
           </form>
         </section>
         <section id="control-access-section" aria-labelledby="control-access-title">
           <div class="section-heading">
-            <p class="eyebrow">SECURE CONTROLS</p>
             <h2 id="control-access-title">Control access</h2>
-            <p>Enter the hub token to enable playback, volume, and speaker changes.</p>
           </div>
           <form id="hub-token-form">
-            <label for="hub-token">HUB CONTROL TOKEN</label>
+            <label for="hub-token">Hub control token</label>
             <div class="token-row">
               <input id="hub-token" type="password" autocomplete="off" spellcheck="false">
-              <button class="token-save" type="submit">Save</button>
+              <button class="token-save primary-button" type="submit">Save</button>
             </div>
-            <p id="hub-token-status" role="status">Enter BEO_API_TOKEN from hub/.env to verify and enable controls.</p>
+            <p id="hub-token-status" role="status">Enter the control token to enable playback, volume and speaker changes.</p>
           </form>
         </section>
         <section id="display-sleep-section" aria-labelledby="display-sleep-title">
           <div class="section-heading">
-            <p class="eyebrow">WALL DISPLAY</p>
             <h2 id="display-sleep-title">Display sleep</h2>
-            <p>After 5 minutes of inactivity, show a dim now-playing screen. Tap to wake.</p>
+            <p>Dims the screen after 5 minutes of inactivity. Tap to wake.</p>
           </div>
-          <label class="display-sleep-setting">
+          <label class="check-row display-sleep-setting">
             <input id="display-sleep-enabled" type="checkbox">
-            Enable on this browser
+            Use on this browser
           </label>
           <p id="display-sleep-status" role="status"></p>
         </section>
         <section id="discovery-section" aria-labelledby="discovery-title">
           <div class="section-heading">
-            <p class="eyebrow">ADD TO YOUR SYSTEM</p>
             <h2 id="discovery-title">Discover speakers</h2>
-            <p>Find speakers connected to your local network.</p>
           </div>
-          <button id="discover" class="outline-button">Detect speakers on Wi-Fi/LAN</button>
+          <button id="discover" class="outline-button">Find speakers</button>
           <div id="discovered" class="discovered-grid"></div>
         </section>
       </div>
@@ -402,13 +390,11 @@
       <div class="system-page-content">
         <section id="scenes-section" aria-labelledby="scenes-title">
           <div class="section-heading">
-            <p class="eyebrow">ONE-TOUCH LISTENING</p>
             <h1 id="scenes-title">Scenes</h1>
-            <p>Set the room up for the moment.</p>
           </div>
           <p id="scenes-status" class="page-status" role="status"></p>
           <div class="scene-toolbar">
-            <button type="button" class="outline-button" id="scene-new">New scene</button>
+            <button type="button" class="primary-button" id="scene-new">New scene</button>
             <button type="button" class="outline-button" id="scene-capture-toggle">Capture speaker</button>
           </div>
           <form id="scene-capture" class="scene-form" hidden>
@@ -417,8 +403,8 @@
             <label>Scene name <input name="name" maxlength="100" required></label>
             <label>Speaker <select name="speaker_id" required></select></label>
             <div class="scene-toolbar">
-              <button type="submit" class="outline-button">Capture</button>
-              <button type="button" class="outline-button" id="scene-capture-cancel">Cancel</button>
+              <button type="submit" class="primary-button">Capture</button>
+              <button type="button" class="text-button" id="scene-capture-cancel">Cancel</button>
             </div>
           </form>
           <form id="scene-editor" class="scene-form" hidden>
@@ -451,8 +437,8 @@
             </div>
             <div class="scene-toolbar">
               <button type="button" class="outline-button" id="scene-add-action">Add speaker</button>
-              <button type="submit" class="outline-button">Save scene</button>
-              <button type="button" class="outline-button" id="scene-editor-cancel">Cancel</button>
+              <button type="submit" class="primary-button">Save scene</button>
+              <button type="button" class="text-button" id="scene-editor-cancel">Cancel</button>
             </div>
           </form>
           <div id="scenes" class="scene-list"></div>
@@ -463,9 +449,7 @@
       <div class="system-page-content">
         <section id="lights-section" aria-labelledby="lights-title">
           <div class="section-heading">
-            <p class="eyebrow">PHILIPS HUE</p>
             <h1 id="lights-title">Lights</h1>
-            <p>Let your lights follow the album art of whatever is playing.</p>
           </div>
           <p id="hue-status" class="page-status" role="status"></p>
           <form id="hue-connect" class="scene-form" hidden>
@@ -473,28 +457,28 @@
             <p>Enter the bridge IP address, press the round link button on the bridge, then select Connect.</p>
             <label>Bridge IP address <input name="host" inputmode="decimal" placeholder="192.168.1.20" required></label>
             <div class="scene-toolbar">
-              <button type="submit" class="outline-button">Connect</button>
-              <button type="button" class="outline-button" id="hue-find">Find bridge</button>
+              <button type="submit" class="primary-button">Connect</button>
+              <button type="button" class="text-button" id="hue-find">Find bridge</button>
             </div>
           </form>
           <div id="hue-main" hidden>
             <form id="hue-sync" class="scene-form">
               <h2>Sync to music</h2>
-              <label class="hue-toggle"><input type="checkbox" name="enabled"> Match lights to the playing album art</label>
+              <label class="check-row hue-toggle"><input type="checkbox" name="enabled"> Match lights to the playing album art</label>
               <label>Speaker <select name="speaker_id"></select></label>
-              <label>Brightness <output id="hue-brightness-value">80%</output>
+              <label class="slider-row">Brightness <output id="hue-brightness-value">80%</output>
                 <input name="brightness" type="range" min="1" max="100" step="1" value="80"></label>
-              <label>Fade time <output id="hue-fade-value">2 s</output>
+              <label class="slider-row">Fade time <output id="hue-fade-value">2 s</output>
                 <input name="fade" type="range" min="0" max="10" step="0.5" value="2"></label>
-              <label class="hue-toggle"><input type="checkbox" name="pulse"> Pulse the lights to the song's tempo</label>
-              <label>Pulse depth <output id="hue-depth-value">40%</output>
+              <label class="check-row hue-toggle"><input type="checkbox" name="pulse"> Pulse the lights to the song's tempo</label>
+              <label class="slider-row">Pulse depth <output id="hue-depth-value">40%</output>
                 <input name="pulse_depth" type="range" min="10" max="80" step="5" value="40"></label>
-              <label class="hue-toggle"><input type="checkbox" name="rotate"> Slowly fade colors from light to light</label>
-              <label>Rotate every <output id="hue-rotate-value">20 s</output>
+              <label class="check-row hue-toggle"><input type="checkbox" name="rotate"> Slowly fade colors from light to light</label>
+              <label class="slider-row">Rotate every <output id="hue-rotate-value">20 s</output>
                 <input name="rotate_seconds" type="range" min="4" max="120" step="2" value="20"></label>
               <div class="hue-beat">
-                <button type="button" id="hue-beat-toggle">Start beat sync (microphone)</button>
-                <label>Sensitivity <output id="hue-beat-value">5</output>
+                <button type="button" id="hue-beat-toggle" class="outline-button">Start beat sync (microphone)</button>
+                <label class="slider-row">Sensitivity <output id="hue-beat-value">5</output>
                   <input id="hue-beat-sensitivity" type="range" min="1" max="10" step="1" value="5"></label>
                 <span id="hue-beat-status" aria-live="polite"></span>
               </div>
@@ -504,21 +488,21 @@
                 <span id="hue-track"></span>
               </div>
               <div class="scene-toolbar">
-                <button type="submit" class="outline-button">Save</button>
+                <button type="submit" class="primary-button">Save</button>
                 <button type="button" class="outline-button" id="hue-sync-now">Sync now</button>
-                <button type="button" class="outline-button" id="hue-disconnect">Disconnect bridge</button>
+                <button type="button" class="text-button is-danger" id="hue-disconnect">Disconnect bridge</button>
               </div>
             </form>
-            <h2>Scene triggers</h2>
             <form id="hue-triggers" class="scene-form">
+              <h2>Scene triggers</h2>
               <label>When music stops, activate
                 <select name="stop_scene"></select></label>
-              <label>after <output id="hue-stop-delay-value">2 min</output>
+              <label class="slider-row">After <output id="hue-stop-delay-value">2 min</output>
                 <input name="stop_delay" type="range" min="10" max="1800" step="10" value="120"></label>
               <fieldset id="hue-schedule"><legend>Daily schedule</legend></fieldset>
               <div class="scene-toolbar">
                 <button type="button" class="outline-button" id="hue-schedule-add">Add time</button>
-                <button type="submit" class="outline-button">Save triggers</button>
+                <button type="submit" class="primary-button">Save triggers</button>
               </div>
               <p id="hue-trigger-status" role="status"></p>
             </form>
@@ -541,9 +525,9 @@
     <span class="wordmark">Vivaldi</span>
     <span>Independent local audio control</span>
   </footer>
-  <script src="/static/app.js?v=restore-1"></script>
-  <script src="/static/scenes.js?v=5"></script>
-  <script src="/static/hue.js?v=6"></script>
+  <script src="/static/app.js?v=restore-2"></script>
+  <script src="/static/scenes.js?v=6"></script>
+  <script src="/static/hue.js?v=7"></script>
   <script src="/static/tidal-core.js?v=2"></script>
   <script src="/static/tidal-playback.js?v=2"></script>
   <script src="/static/tidal-queue.js?v=1"></script>
@@ -552,7 +536,7 @@
   <script src="/static/tidal-collections.js?v=1"></script>
   <script src="/static/tidal-actions.js?v=1"></script>
   <script src="/static/tidal-commands.js?v=2"></script>
-  <script src="/static/dashboard.js?v=2"></script>
+  <script src="/static/dashboard.js?v=3"></script>
   <script src="/static/sleep.js?v=1"></script>
   <script src="/static/fullscreen.js?v=1"></script>
   <script>
