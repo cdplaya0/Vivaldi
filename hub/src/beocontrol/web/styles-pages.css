@@ -1996,6 +1996,8 @@ body[data-focus-mode="true"] .player-layout {
     flex-basis: auto;
   }
 
+}
+
 /* Lights page */
 .hue-sync-form,
 .hue-effects,
