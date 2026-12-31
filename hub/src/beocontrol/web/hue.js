@@ -50,7 +50,7 @@ function renderHuePalette(status) {
 function renderHueTargets(resources, selected) {
   const chosen = new Set(selected.map(target => `${target.type}:${target.id}`));
   const option = (type, id, label) => `
-    <label class="hue-target">
+    <label class="check-row hue-target">
       <input type="checkbox" value="${type}:${escapeMarkup(id)}" data-name="${escapeMarkup(label)}"
         ${chosen.has(`${type}:${id}`) ? "checked" : ""}>
       ${escapeMarkup(label)}
@@ -82,7 +82,7 @@ function hueScheduleRow(entry) {
       <span class="hue-days">${HUE_DAY_LABELS.map((label, day) => `
         <label><input type="checkbox" value="${day}" ${days.includes(day) ? "checked" : ""}><span>${label}</span></label>`).join("")}
       </span>
-      <button type="button" class="outline-button" data-hue-schedule-remove>Remove</button>
+      <button type="button" class="text-button is-danger" data-hue-schedule-remove>Remove</button>
     </div>`;
 }
 
@@ -154,11 +154,11 @@ hueTriggers.addEventListener("submit", async event => {
 
 function renderHueScenes(scenes) {
   document.querySelector("#hue-scenes").innerHTML = scenes.map(scene => `
-    <article class="card">
-      <strong>${escapeMarkup(scene.name)}</strong>
-      <span>${escapeMarkup(scene.group_name)}</span>
-      <div class="scene-toolbar">
-        <button type="button" data-hue-scene="${escapeMarkup(scene.id)}">Activate</button>
+    <article class="card list-row">
+      <span class="row-text"><strong class="row-name">${escapeMarkup(scene.name)}</strong>
+      <span class="row-sub">${escapeMarkup(scene.group_name)}</span></span>
+      <div class="row-actions">
+        <button type="button" class="outline-button" data-hue-scene="${escapeMarkup(scene.id)}">Activate</button>
       </div>
     </article>`).join("") || "<p>No Hue scenes found. Create them in the Hue app.</p>";
 }

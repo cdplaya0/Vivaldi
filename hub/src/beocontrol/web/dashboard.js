@@ -25,9 +25,9 @@ async function loadFavorites() {
   if (scenes.status === "fulfilled") {
     const items = scenes.value.filter(scene => scene.favorite);
     favoriteScenes.innerHTML = items.map(scene => `
-      <article class="card">
-        <strong>${escapeMarkup(scene.name)}</strong>
-        <button type="button" data-favorite-scene-apply="${escapeMarkup(scene.id)}">Apply</button>
+      <article class="card list-row">
+        <strong class="row-name">${escapeMarkup(scene.name)}</strong>
+        <button type="button" class="outline-button" data-favorite-scene-apply="${escapeMarkup(scene.id)}">Apply</button>
       </article>`).join("");
     favoriteScenesStatus.textContent = items.length ? "" : "Mark a scene as a favorite on the Scenes page.";
   } else {
@@ -43,9 +43,9 @@ async function loadFavorites() {
       continue;
     }
     container.innerHTML = result.value.items.map(item => `
-      <article class="card">
-        <strong>${escapeMarkup(item.title)}</strong>
-        <button type="button" data-dashboard-kind="${escapeMarkup(kind)}"
+      <article class="card list-row">
+        <strong class="row-name">${escapeMarkup(item.title)}</strong>
+        <button type="button" class="outline-button" data-dashboard-kind="${escapeMarkup(kind)}"
           data-dashboard-id="${escapeMarkup(item.id)}"
           data-dashboard-title="${escapeMarkup(item.title)}">Open</button>
       </article>`).join("");
@@ -95,7 +95,7 @@ document.querySelector("#favorites-page").addEventListener("click", async event 
 });
 
 function healthCard(name, message) {
-  return `<article class="card"><strong>${escapeMarkup(name)}</strong><p>${escapeMarkup(message)}</p></article>`;
+  return `<article class="card list-row"><span class="row-text"><strong class="row-name">${escapeMarkup(name)}</strong><span class="row-sub">${escapeMarkup(message)}</span></span></article>`;
 }
 
 async function loadHealth() {
