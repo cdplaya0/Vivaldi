@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/static/styles-base.css?v=3">
   <link rel="stylesheet" href="/static/styles-listen.css?v=3">
   <link rel="stylesheet" href="/static/styles-swipe.css?v=2">
-  <link rel="stylesheet" href="/static/styles-pages.css?v=6">
+  <link rel="stylesheet" href="/static/styles-pages.css?v=7">
   <link rel="stylesheet" href="/static/styles-focus.css?v=1">
 </head>
 <body>
@@ -293,23 +293,28 @@
         <div class="section-heading">
           <h1>Favorites</h1>
         </div>
-        <button id="favorites-refresh" type="button" class="text-button">Refresh</button>
+        <p id="favorites-status" role="status"></p>
         <section class="favorites-section" aria-labelledby="favorite-scenes-title">
-          <h2 id="favorite-scenes-title">Scenes</h2>
-          <p id="favorite-scenes-status" role="status"></p>
-          <div id="favorite-scenes" class="scene-list"></div>
+          <div class="shelf-heading">
+            <h2 id="favorite-scenes-title">Scenes</h2>
+            <a href="#scenes" class="shelf-link">Edit</a>
+          </div>
+          <div id="favorite-scenes" class="scene-tiles"></div>
         </section>
-        <section class="favorites-section" aria-labelledby="favorite-albums-title">
-          <h2 id="favorite-albums-title">Saved albums</h2>
-          <p id="favorite-albums-status" role="status"></p>
-          <div id="favorite-albums" class="scene-list"></div>
-          <button type="button" class="text-button" data-favorites-browse="albums">Browse all albums</button>
+        <p id="favorites-connect" class="shelf-empty" hidden>Tidal is not connected. <a href="#listen">Connect Tidal</a></p>
+        <section id="favorite-albums-section" class="favorites-section" aria-labelledby="favorite-albums-title">
+          <div class="shelf-heading">
+            <h2 id="favorite-albums-title">Saved albums</h2>
+            <button type="button" class="shelf-link" data-favorites-browse="albums">See all</button>
+          </div>
+          <div id="favorite-albums" class="shelf"></div>
         </section>
-        <section class="favorites-section" aria-labelledby="favorite-playlists-title">
-          <h2 id="favorite-playlists-title">Saved playlists</h2>
-          <p id="favorite-playlists-status" role="status"></p>
-          <div id="favorite-playlists" class="scene-list"></div>
-          <button type="button" class="text-button" data-favorites-browse="playlists">Browse all playlists</button>
+        <section id="favorite-playlists-section" class="favorites-section" aria-labelledby="favorite-playlists-title">
+          <div class="shelf-heading">
+            <h2 id="favorite-playlists-title">Saved playlists</h2>
+            <button type="button" class="shelf-link" data-favorites-browse="playlists">See all</button>
+          </div>
+          <div id="favorite-playlists" class="shelf"></div>
         </section>
       </div>
     </section>
@@ -536,7 +541,7 @@
   <script src="/static/tidal-collections.js?v=1"></script>
   <script src="/static/tidal-actions.js?v=1"></script>
   <script src="/static/tidal-commands.js?v=2"></script>
-  <script src="/static/dashboard.js?v=3"></script>
+  <script src="/static/dashboard.js?v=4"></script>
   <script src="/static/sleep.js?v=1"></script>
   <script src="/static/fullscreen.js?v=1"></script>
   <script>
