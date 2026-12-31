@@ -342,7 +342,6 @@ async function loadHue({full = true} = {}) {
     updateHueLabels();
     renderHueScenes(resources.scenes);
     if (!hueTriggersTimer) loadHueRules(resources.scenes, status.triggers);
-    document.querySelector("#hue-bridge-host").textContent = status.bridge_host;
   } catch (error) {
     hueStatus.textContent = `Could not load Hue: ${hueErrorMessage(error)}`;
   }
@@ -405,17 +404,6 @@ document.querySelector("#hue-sync-now").addEventListener("click", async () => {
     await loadHue({full: false});
   } catch (error) {
     hueStatus.textContent = `Could not sync lights: ${hueErrorMessage(error)}`;
-  }
-});
-
-document.querySelector("#hue-disconnect").addEventListener("click", async () => {
-  if (!window.confirm("Disconnect the Hue Bridge and clear the light sync settings?")) return;
-  try {
-    await hueRequest("/hue/pair", "DELETE");
-    hueFormDirty = false;
-    await loadHue();
-  } catch (error) {
-    hueStatus.textContent = `Could not disconnect: ${hueErrorMessage(error)}`;
   }
 });
 

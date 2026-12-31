@@ -78,9 +78,14 @@ The Android app includes Wi-Fi/LAN discovery using both local DNS-SD/mDNS
 and a bounded `/24` subnet probe. Detected hosts can populate the Speaker IP
 field directly; discovery does not require entering an IP manually.
 
+## Removing a speaker
+
+Open a speaker on the Settings page and select **Remove speaker**. The hub forgets it,
+including a host set in `BEO_SPEAKER_HOSTS`, until you add it again with **Add speaker**.
+
 ## Play together
 
-Each speaker card on the System page has **Play together**. It lists the other
+Tap a speaker on the Settings page to open its sheet, which has **Play together**. It lists the other
 speakers that speaker reaches over Beolink Multiroom. Tick the ones that should
 join in and select Save; the choice is stored in `data/speakers.json`. From then
 on, whenever the hub starts music on that speaker (a track, album or playlist,
@@ -109,18 +114,18 @@ affiliation.
 BeoSupreme is a proprietary brand typeface and is not bundled here. The apps
 use platform/system typography instead.
 
-For a wall-mounted display, enable **System → Display sleep** on that browser.
+For a wall-mounted display, turn on **Settings → This device → Dim when idle** on that browser.
 After five minutes without interaction, a dim now-playing screen appears; tap
 it to wake. Music and lights continue unchanged. This only darkens the app:
 device brightness and the operating system's screen timeout remain separate.
 The preference is stored on the device and is off by default.
-Use **Fullscreen** in the header to enter or exit browser fullscreen. Browser
+Use **Settings → This device → Full screen** to enter or exit browser fullscreen. Browser
 support and permission are required, and fullscreen must be entered manually
 again after reopening the page.
 
 ## Sleep timer, favorites, and health
 
-On **System → Sleep timer**, choose a speaker and duration. The hub gradually
+On the Listen page, select **Sleep timer** beside Up Next and choose a speaker and duration. The hub gradually
 reduces its volume during the last minute, stops playback, then restores the
 volume from the start of the fade. A timer continues after the browser closes,
 but is not persisted across hub restarts. Cancelling during the fade restores
@@ -144,9 +149,10 @@ The **Favorites** page provides one-touch scene actions and shortcuts to saved
 Tidal albums and playlists. The first page is shown; use Browse all for the
 complete paginated library.
 
-**System → System health** checks speaker availability, Hue bridge access, and
-Tidal library access when configured. It reports connection or permission
-problems with suggested next steps.
+The **Settings** page shows a banner only when something needs attention (an
+offline speaker, an unreachable Hue bridge, Tidal not connected), with the
+fix in plain words; the header status summarises it, for example
+"1 speaker offline".
 
 ## Hardware verification
 
@@ -207,7 +213,7 @@ explains the problem and offers a retry.
 To save tracks to your Tidal collection or create and add tracks to playlists,
 reconnect Tidal when prompted so the account can grant collection and playlist
 access. These write actions also require the hub control token saved on the
-System page.
+Settings page (**This device**).
 
 The OAuth callback uses `localhost`, so complete account connection in a browser
 on the hub computer rather than from the Android phone.
@@ -258,7 +264,7 @@ button, and select Connect. The app key is stored in `data/hue.json` (not
 committed). Pick a speaker, rooms and lights, then enable sync: the hub polls the
 speaker and sets the chosen lights to colors extracted from the playing track's
 album art whenever the track changes. Hue scenes can be activated from the same
-page. Changes require the hub control token saved on the System page.
+page. Changes require the hub control token saved on the Settings page (**This device**).
 
 Optional extras: color rotation with fades, pulsing, microphone beat sync
 (needs `localhost` or HTTPS), and **Automations** that activate a Hue scene

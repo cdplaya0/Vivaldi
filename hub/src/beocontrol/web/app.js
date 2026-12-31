@@ -78,7 +78,7 @@ function playTogetherOptions(peers) {
     <label class="speaker-play-together-option">
       <input type="checkbox" name="peer" value="${escapeMarkup(peer.jid)}" data-peer-name="${escapeMarkup(peer.name || "")}" ${peer.selected ? "checked" : ""}>
       <span>${escapeMarkup(peer.name || "Unnamed speaker")}</span>
-      <span class="speaker-play-together-host">${escapeMarkup(peer.host || "Not reachable")}</span>
+      ${peer.host ? "" : '<span class="speaker-play-together-host">Not reachable</span>'}
     </label>`).join("");
 }
 
@@ -97,63 +97,54 @@ async function openPlayTogether(form) {
   }
 }
 
-function closePlayTogether(speakerId) {
-  document.querySelector(`[data-play-together-form="${CSS.escape(speakerId)}"]`).hidden = true;
-  document.querySelector(`[data-play-together-toggle="${CSS.escape(speakerId)}"]`).setAttribute("aria-expanded", "false");
+const sourceNames = {tidal: "Tidal", spotify: "Spotify", airplay: "AirPlay", netRadio: "Radio", line: "Line in"};
+let speakerList = [];
+
+// The sub line says what the speaker plays and with whom; a speaker that follows
+// another over Beolink has no source of its own to name.
+function speakerSubline(speaker) {
+  if (!speaker.online) return "Offline";
+  const peers = (speaker.play_together || []).map(peer => peer.name || "another speaker");
+  const together = peers.length ? ` with ${listOfNames(peers)}` : "";
+  const source = speaker.source;
+  if (!source || source === "No active source") {
+    return peers.length ? `Idle · plays together${together}` : "Idle";
+  }
+  if (source === "beolink") return "Following another speaker";
+  return `Playing ${sourceNames[source] || source}${together}`;
 }
 
-function formatSceneResults(results) {
-  return results.length
-    ? results.map(result => `${result.hue_scene_id ? "Hue scene" : result.music_speaker_id ? `Music on ${result.music_speaker_id}` : result.speaker_id}: ${result.status}${result.message ? ` (${result.message})` : ""}`).join("; ")
-    : "Scene has no actions.";
+function speakerName(speaker) {
+  return speaker.name || speaker.speaker_id;
 }
+
+function speakerById(speakerId) {
+  return speakerList.find(speaker => speaker.speaker_id === speakerId);
+}
+
+const speakerSheet = document.querySelector("#speaker-sheet");
+const speakerSheetStatus = document.querySelector("#speaker-sheet-status");
+const addSpeakerSheet = document.querySelector("#add-speaker-sheet");
+const addSpeakerStatus = document.querySelector("#add-speaker-status");
 
 async function loadSpeakers() {
   try {
     const speakers = await api("/speakers");
-    connectionLabel.textContent = "Connected";
-    document.querySelector("#speakers").innerHTML = speakers.map(speaker => `
-      <article class="card">
-        <div class="speaker-card-heading">
-          <div>
-            <p class="speaker-state ${speaker.online ? "is-online" : "is-offline"}">
-              <span class="status-dot" aria-hidden="true"></span>
-              ${speaker.online ? "Online" : "Offline"}
-            </p>
-            <h2 data-speaker-name="${escapeMarkup(speaker.speaker_id)}">${escapeMarkup(speaker.name || speaker.speaker_id)}</h2>
-          </div>
-          <span class="speaker-source">${escapeMarkup(speaker.source || "No active source")}</span>
-        </div>
-        <div class="speaker-card-actions">
-          <button type="button" class="outline-button" data-rename-toggle="${escapeMarkup(speaker.speaker_id)}" aria-expanded="false">Rename</button>
-          <button type="button" class="outline-button" data-play-together-toggle="${escapeMarkup(speaker.speaker_id)}" aria-expanded="false">Play together</button>
-        </div>
-        <form class="speaker-rename-form" data-rename-form="${escapeMarkup(speaker.speaker_id)}" hidden>
-          <label for="speaker-name-${escapeMarkup(speaker.speaker_id)}">Speaker name</label>
-          <div class="speaker-rename-row">
-            <input id="speaker-name-${escapeMarkup(speaker.speaker_id)}" name="name" type="text" maxlength="80" autocomplete="off" required value="${escapeMarkup(speaker.name || speaker.speaker_id)}">
-            <button type="submit" class="primary-button">Save</button>
-            <button type="button" class="speaker-rename-cancel text-button" data-rename-cancel="${escapeMarkup(speaker.speaker_id)}">Cancel</button>
-          </div>
-        </form>
-        <form class="speaker-play-together-form" data-play-together-form="${escapeMarkup(speaker.speaker_id)}" hidden>
-          <fieldset>
-            <legend>Play together with</legend>
-            <p class="speaker-play-together-hint">When Vivaldi starts music here, these speakers join in.</p>
-            <div class="speaker-play-together-options" data-play-together-options></div>
-          </fieldset>
-          <div class="speaker-play-together-actions">
-            <button type="submit" class="primary-button" disabled>Save</button>
-            <button type="button" class="text-button" data-play-together-cancel="${escapeMarkup(speaker.speaker_id)}">Cancel</button>
-          </div>
-        </form>
-        <div class="speaker-details">
-          <p class="speaker-host">${escapeMarkup(speaker.host)}</p>
-          ${playTogetherSummary(speaker.play_together)}
-        </div>
-        <label for="system-volume-${escapeMarkup(speaker.speaker_id)}">Volume <span data-volume-value="${escapeMarkup(speaker.speaker_id)}">${speaker.volume ?? 0}%</span></label>
-        <input id="system-volume-${escapeMarkup(speaker.speaker_id)}" type="range" min="0" max="100" value="${speaker.volume ?? 0}" data-speaker="${escapeMarkup(speaker.speaker_id)}" aria-label="Volume for ${escapeMarkup(speaker.name || speaker.speaker_id)}" ${speaker.online ? "" : "disabled"}>
-      </article>`).join("") || "<p>No speakers configured yet. Discover speakers below.</p>";
+    speakerList = speakers;
+    document.querySelector("#speakers").innerHTML = speakers.map(speaker => {
+      const id = escapeMarkup(speaker.speaker_id);
+      return `
+      <div class="settings-row speaker-device ${speaker.online ? "is-online" : "is-offline"}">
+        <button type="button" class="speaker-row-main" data-speaker-open="${id}" aria-haspopup="dialog">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="row-text">
+            <span class="row-name" data-speaker-name="${id}">${escapeMarkup(speakerName(speaker))}</span>
+            <span class="row-sub">${escapeMarkup(speakerSubline(speaker))}</span>
+          </span>
+        </button>
+        ${speaker.online ? `<input type="range" min="0" max="100" value="${speaker.volume ?? 0}" data-speaker="${id}" aria-label="Volume for ${escapeMarkup(speakerName(speaker))}">` : ""}
+      </div>`;
+    }).join("") || '<p class="empty-note">No speakers yet. Use Add speaker to find them.</p>';
     return true;
   } catch (error) {
     connectionLabel.textContent = "Hub unavailable";
@@ -162,11 +153,36 @@ async function loadSpeakers() {
   }
 }
 
+function openSpeakerSheet(speakerId) {
+  const speaker = speakerById(speakerId);
+  if (!speaker) return;
+  const renameForm = document.querySelector("#speaker-rename-form");
+  const playForm = document.querySelector("#speaker-play-together-form");
+  renameForm.dataset.renameForm = speaker.speaker_id;
+  playForm.dataset.playTogetherForm = speaker.speaker_id;
+  document.querySelector("#speaker-sheet-title").textContent = speakerName(speaker);
+  document.querySelector("#speaker-sheet-sub").textContent = speakerSubline(speaker);
+  document.querySelector("#speaker-name-input").value = speakerName(speaker);
+  document.querySelector("#speaker-sheet-host").textContent = speaker.host || "Unknown";
+  speakerSheetStatus.textContent = "";
+  document.querySelector("#speaker-remove-confirm").hidden = true;
+  document.querySelector("#speaker-remove").hidden = false;
+  openSheet(speakerSheet);
+  openPlayTogether(playForm);
+}
+
+function openSheet(dialog) {
+  if (!dialog.open) dialog.showModal();
+}
+
 document.addEventListener("change", async event => {
   const slider = event.target.closest("[data-speaker]");
   if (!slider) return;
   const token = await requestAccessCode();
-  if (!token) return;
+  if (!token) {
+    await loadSpeakers();
+    return;
+  }
 
   slider.disabled = true;
   try {
@@ -174,9 +190,7 @@ document.addEventListener("change", async event => {
       method: "POST",
       headers: {"X-BEO-TOKEN": token}
     });
-    document.querySelector(`[data-volume-value="${CSS.escape(slider.dataset.speaker)}"]`).textContent =
-      `${slider.value}%`;
-    systemStatus.textContent = "Speaker volume updated.";
+    systemStatus.textContent = "";
   } catch (error) {
     systemStatus.textContent = `Could not update speaker volume: ${error.message}`;
     await loadSpeakers();
@@ -186,38 +200,20 @@ document.addEventListener("change", async event => {
 });
 
 document.addEventListener("click", async event => {
-  const renameToggle = event.target.closest("[data-rename-toggle]");
-  if (renameToggle) {
-    const form = document.querySelector(`[data-rename-form="${CSS.escape(renameToggle.dataset.renameToggle)}"]`);
-    form.hidden = !form.hidden;
-    renameToggle.setAttribute("aria-expanded", String(!form.hidden));
-    if (!form.hidden) form.querySelector("input").focus();
+  const sheetClose = event.target.closest("[data-sheet-close]");
+  if (sheetClose) {
+    sheetClose.closest("dialog").close();
+    return;
+  }
+  // A click on the backdrop lands on the dialog element itself.
+  if (event.target.matches && event.target.matches("dialog.sheet")) {
+    event.target.close();
     return;
   }
 
-  const playTogetherToggle = event.target.closest("[data-play-together-toggle]");
-  if (playTogetherToggle) {
-    const form = document.querySelector(`[data-play-together-form="${CSS.escape(playTogetherToggle.dataset.playTogetherToggle)}"]`);
-    form.hidden = !form.hidden;
-    playTogetherToggle.setAttribute("aria-expanded", String(!form.hidden));
-    if (!form.hidden) await openPlayTogether(form);
-    return;
-  }
-
-  const playTogetherCancel = event.target.closest("[data-play-together-cancel]");
-  if (playTogetherCancel) {
-    closePlayTogether(playTogetherCancel.dataset.playTogetherCancel);
-    return;
-  }
-
-  const renameCancel = event.target.closest("[data-rename-cancel]");
-  if (renameCancel) {
-    const speakerId = renameCancel.dataset.renameCancel;
-    const form = document.querySelector(`[data-rename-form="${CSS.escape(speakerId)}"]`);
-    const currentName = document.querySelector(`[data-speaker-name="${CSS.escape(speakerId)}"]`).textContent;
-    form.querySelector("input").value = currentName;
-    form.hidden = true;
-    document.querySelector(`[data-rename-toggle="${CSS.escape(speakerId)}"]`).setAttribute("aria-expanded", "false");
+  const speakerOpen = event.target.closest("[data-speaker-open]");
+  if (speakerOpen) {
+    openSpeakerSheet(speakerOpen.dataset.speakerOpen);
     return;
   }
 
@@ -261,11 +257,12 @@ document.addEventListener("click", async event => {
         name: addButton.dataset.speakerName
       })
     });
-    systemStatus.textContent = `${addButton.dataset.speakerName || "Speaker"} added to your system.`;
+    addSpeakerStatus.textContent = `${addButton.dataset.speakerName || "Speaker"} added.`;
+    addButton.textContent = "Added";
     await loadSpeakers();
     window.dispatchEvent(new Event("speakers-updated"));
   } catch (error) {
-    systemStatus.textContent = `Could not add speaker: ${error.message}`;
+    addSpeakerStatus.textContent = `Could not add speaker: ${error.message}`;
     addButton.disabled = false;
   }
 });
@@ -281,7 +278,7 @@ document.addEventListener("submit", async event => {
   const saveButton = form.querySelector('button[type="submit"]');
   const name = input.value.trim();
   if (!name) {
-    systemStatus.textContent = "Enter a speaker name.";
+    speakerSheetStatus.textContent = "Enter a speaker name.";
     input.focus();
     return;
   }
@@ -296,12 +293,14 @@ document.addEventListener("submit", async event => {
       },
       body: JSON.stringify({name})
     });
-    systemStatus.textContent = `Speaker renamed to ${name}.`;
+    speakerSheetStatus.textContent = `Renamed to ${name}.`;
+    document.querySelector("#speaker-sheet-title").textContent = name;
     if (await loadSpeakers()) {
       window.dispatchEvent(new Event("speakers-updated"));
     }
   } catch (error) {
-    systemStatus.textContent = `Could not rename speaker: ${error.message}`;
+    speakerSheetStatus.textContent = `Could not rename speaker: ${error.message}`;
+  } finally {
     saveButton.disabled = false;
   }
 });
@@ -313,7 +312,8 @@ document.addEventListener("submit", async event => {
   const token = await requestAccessCode();
   if (!token) return;
   const speakerId = form.dataset.playTogetherForm;
-  const speakerName = document.querySelector(`[data-speaker-name="${CSS.escape(speakerId)}"]`).textContent;
+  const speaker = speakerById(speakerId);
+  const speakerLabel = speaker ? speakerName(speaker) : "This speaker";
   const saveButton = form.querySelector('button[type="submit"]');
   const peers = [...form.querySelectorAll('input[name="peer"]:checked')]
     .map(input => ({jid: input.value, name: input.dataset.peerName || null}));
@@ -329,42 +329,73 @@ document.addEventListener("submit", async event => {
       body: JSON.stringify({peers})
     });
     const names = peers.map(peer => peer.name || "another speaker");
-    systemStatus.textContent = names.length
-      ? `${speakerName} now plays together with ${listOfNames(names)}.`
-      : `${speakerName} now plays on its own.`;
+    speakerSheetStatus.textContent = names.length
+      ? `${speakerLabel} now plays together with ${listOfNames(names)}.`
+      : `${speakerLabel} now plays on its own.`;
     await loadSpeakers();
   } catch (error) {
-    systemStatus.textContent = `Could not save play together: ${error.message}`;
+    speakerSheetStatus.textContent = `Could not save play together: ${error.message}`;
+  } finally {
     saveButton.disabled = false;
   }
 });
 
-document.querySelector("#discover").addEventListener("click", async event => {
-  const button = event.currentTarget;
+async function scanForSpeakers() {
+  const button = document.querySelector("#discover");
   const container = document.querySelector("#discovered");
   button.disabled = true;
-  button.textContent = "Scanning...";
   container.textContent = "";
-  systemStatus.textContent = "Scanning your local network for speakers...";
+  addSpeakerStatus.textContent = "Looking for speakers...";
   try {
     const items = await api("/speakers/discover");
     container.innerHTML = items.map(item => `
-      <article class="card discovered-card">
-        <div>
-          <strong>${escapeMarkup(item.name)}</strong>
-          <p>${escapeMarkup(item.host)}${item.port ? `:${escapeMarkup(item.port)}` : ""} · ${escapeMarkup(item.source)}</p>
-        </div>
-        <button type="button" data-add-speaker="${escapeMarkup(item.host)}" data-speaker-name="${escapeMarkup(item.name)}">Add speaker</button>
-      </article>`).join("") || "<p>No new speakers found.</p>";
-    systemStatus.textContent = items.length
-      ? `Found ${items.length} speaker${items.length === 1 ? "" : "s"}.`
-      : "No new speakers found.";
+      <div class="settings-row">
+        <span class="row-text"><span class="row-name">${escapeMarkup(item.name)}</span><span class="row-sub">Ready to add</span></span>
+        <button type="button" class="outline-button" data-add-speaker="${escapeMarkup(item.host)}" data-speaker-name="${escapeMarkup(item.name)}">Add</button>
+      </div>`).join("");
+    addSpeakerStatus.textContent = items.length
+      ? `Found ${items.length} new speaker${items.length === 1 ? "" : "s"}.`
+      : "No new speakers found. Check that they are powered on and on your network.";
   } catch (error) {
-    systemStatus.textContent = `Speaker discovery failed: ${error.message}`;
+    addSpeakerStatus.textContent = `Speaker search failed: ${error.message}`;
   } finally {
     button.disabled = false;
-    button.textContent = "Find speakers";
   }
-});
+}
 
+async function removeSpeaker() {
+  const speakerId = document.querySelector("#speaker-rename-form").dataset.renameForm;
+  const token = await requestAccessCode();
+  if (!token) return;
+  try {
+    await api(`/speakers/${encodeURIComponent(speakerId)}`, {
+      method: "DELETE",
+      headers: {"X-BEO-TOKEN": token}
+    });
+    speakerSheet.close();
+    await loadSpeakers();
+    window.dispatchEvent(new Event("speakers-updated"));
+  } catch (error) {
+    speakerSheetStatus.textContent = `Could not remove speaker: ${error.message}`;
+  }
+}
+
+document.querySelector("#speaker-remove").addEventListener("click", event => {
+  const speaker = speakerById(document.querySelector("#speaker-rename-form").dataset.renameForm);
+  document.querySelector("#speaker-remove-text").textContent =
+    `Remove ${speaker ? speakerName(speaker) : "this speaker"}? It disappears from Vivaldi and can be added again with Add speaker.`;
+  document.querySelector("#speaker-remove-confirm").hidden = false;
+  event.currentTarget.hidden = true;
+});
+document.querySelector("#speaker-remove-no").addEventListener("click", () => {
+  document.querySelector("#speaker-remove-confirm").hidden = true;
+  document.querySelector("#speaker-remove").hidden = false;
+});
+document.querySelector("#speaker-remove-yes").addEventListener("click", removeSpeaker);
+
+document.querySelector("#add-speaker-open").addEventListener("click", () => {
+  openSheet(addSpeakerSheet);
+  scanForSpeakers();
+});
+document.querySelector("#discover").addEventListener("click", scanForSpeakers);
 loadSpeakers();

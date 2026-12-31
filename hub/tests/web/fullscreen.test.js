@@ -41,14 +41,14 @@ test("toggles fullscreen and tracks exits initiated outside the button", async (
   const {button, document} = createHarness();
   await button.click();
   assert.equal(document.fullscreenElement, document.documentElement);
-  assert.equal(button.textContent, "Exit fullscreen");
+  assert.equal(button.textContent, "Exit full screen");
   await button.click();
   assert.equal(document.fullscreenElement, null);
-  assert.equal(button.textContent, "Fullscreen");
+  assert.equal(button.textContent, "Full screen");
   await button.click();
   document.fullscreenElement = null;
   document.fullscreenchange();
-  assert.equal(button.textContent, "Fullscreen");
+  assert.equal(button.textContent, "Full screen");
 });
 
 test("reports unsupported or rejected fullscreen requests", async () => {
@@ -60,5 +60,5 @@ test("reports unsupported or rejected fullscreen requests", async () => {
   await rejected.button.click();
   assert.match(rejected.status.textContent, /Permission denied/);
   assert.equal(rejected.button.disabled, false);
-  assert.equal(rejected.button.textContent, "Fullscreen");
+  assert.equal(rejected.button.textContent, "Full screen");
 });

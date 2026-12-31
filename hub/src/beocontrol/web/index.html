@@ -9,9 +9,9 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
   <link rel="stylesheet" href="/static/styles-base.css?v=3">
-  <link rel="stylesheet" href="/static/styles-listen.css?v=3">
+  <link rel="stylesheet" href="/static/styles-listen.css?v=4">
   <link rel="stylesheet" href="/static/styles-swipe.css?v=2">
-  <link rel="stylesheet" href="/static/styles-pages.css?v=8">
+  <link rel="stylesheet" href="/static/styles-pages.css?v=13">
   <link rel="stylesheet" href="/static/styles-focus.css?v=1">
 </head>
 <body>
@@ -20,14 +20,12 @@
     <nav aria-label="Main navigation">
       <a href="#listen" data-view="listen">Listen</a>
       <a href="#favorites" data-view="favorites">Favorites</a>
-      <a href="#system" data-view="system">System</a>
+      <a href="#system" data-view="system">Settings</a>
       <a href="#scenes" data-view="scenes">Scenes</a>
       <a href="#lights" data-view="lights">Lights</a>
     </nav>
     <div class="header-actions">
       <span id="connection" class="connection-status"><span class="status-dot"></span><span id="connection-label">Connecting...</span></span>
-      <button id="fullscreen-toggle" type="button" aria-describedby="fullscreen-status">Fullscreen</button>
-      <span id="fullscreen-status" role="status"></span>
     </div>
   </header>
   <main>
@@ -74,6 +72,10 @@
                 <button id="open-queue" type="button" aria-haspopup="dialog">
                   <svg class="track-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
                   <span class="track-action-label">Up Next</span>
+                </button>
+                <button id="open-sleep" type="button" aria-haspopup="dialog">
+                  <svg class="track-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+                  <span id="open-sleep-label" class="track-action-label">Sleep timer</span>
                 </button>
               </div>
               <div class="track-progress">
@@ -316,72 +318,52 @@
       </div>
     </section>
     <section id="system-page" class="app-page" data-page="system" hidden>
-      <div class="system-page-content">
+      <div class="system-page-content settings-content">
+        <h1 class="settings-title">Settings</h1>
+        <div id="attention-banner" class="attention-banner" role="status" hidden></div>
+        <p id="system-status" class="page-status" role="status"></p>
         <section id="speakers-section" aria-labelledby="speakers-title">
-          <div class="section-heading">
-            <h1 id="speakers-title">Speakers</h1>
+          <div class="section-heading section-heading-row">
+            <h2 id="speakers-title">Speakers</h2>
+            <button id="add-speaker-open" type="button" class="text-button" aria-haspopup="dialog">Add speaker</button>
           </div>
-          <p id="system-status" class="page-status" role="status"></p>
-          <div id="speakers" class="speaker-grid"></div>
+          <div id="speakers" class="settings-list"></div>
         </section>
-        <section id="health-section" aria-labelledby="health-title">
+        <section id="services-section" aria-labelledby="services-title">
           <div class="section-heading">
-            <h2 id="health-title">Connections</h2>
+            <h2 id="services-title">Services</h2>
           </div>
-          <button id="health-refresh" type="button" class="text-button">Check connections</button>
-          <div id="health-results" class="scene-list" aria-live="polite"></div>
+          <div class="settings-list">
+            <button id="tidal-row" type="button" class="settings-row" aria-haspopup="dialog">
+              <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>
+              <span class="row-text"><span class="row-name">Tidal</span><span id="tidal-row-state" class="row-sub">Checking...</span></span>
+              <span class="row-chevron" aria-hidden="true"></span>
+            </button>
+            <button id="hue-row" type="button" class="settings-row" aria-haspopup="dialog">
+              <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
+              <span class="row-text"><span class="row-name">Philips Hue</span><span id="hue-row-state" class="row-sub">Checking...</span></span>
+              <span class="row-chevron" aria-hidden="true"></span>
+            </button>
+          </div>
         </section>
-        <section id="music-sleep-section" aria-labelledby="music-sleep-title">
+        <section id="device-section" aria-labelledby="device-title">
           <div class="section-heading">
-            <h2 id="music-sleep-title">Sleep timer</h2>
-            <p>Fades the speaker during the last minute, then stops.</p>
+            <h2 id="device-title">This device</h2>
           </div>
-          <form id="music-sleep-form" class="scene-form">
-            <label for="music-sleep-speaker">Speaker</label>
-            <select id="music-sleep-speaker"></select>
-            <label for="music-sleep-minutes">Stop after</label>
-            <select id="music-sleep-minutes">
-              <option value="15">15 minutes</option>
-              <option value="30">30 minutes</option>
-              <option value="45">45 minutes</option>
-              <option value="60">1 hour</option>
-              <option value="90">90 minutes</option>
-              <option value="120">2 hours</option>
-            </select>
-            <div class="scene-toolbar">
-              <button type="submit" class="primary-button">Set timer</button>
-              <button id="music-sleep-cancel" type="button" class="text-button" disabled>Cancel timer</button>
+          <div class="settings-list">
+            <div id="access-row" class="settings-row">
+              <span class="row-text"><span id="access-code-state" class="row-name"></span></span>
+              <button id="access-code-open" type="button" class="outline-button">Enter access code</button>
+              <button id="access-code-forget" type="button" class="text-button" hidden>Forget</button>
             </div>
-            <p id="music-sleep-status" role="status">Choose an online speaker.</p>
-          </form>
-        </section>
-        <section id="control-access-section" aria-labelledby="control-access-title">
-          <div class="section-heading">
-            <h2 id="control-access-title">Access</h2>
+            <label class="settings-row" for="display-sleep-enabled">
+              <span class="row-text"><span class="row-name">Dim when idle</span><span class="row-sub">Dims the screen after 5 minutes. Tap to wake.</span></span>
+              <input id="display-sleep-enabled" type="checkbox" role="switch">
+            </label>
+            <p id="display-sleep-status" class="row-note" role="status"></p>
+            <button id="fullscreen-toggle" type="button" class="settings-row" aria-describedby="fullscreen-status">Full screen</button>
+            <p id="fullscreen-status" class="row-note" role="status"></p>
           </div>
-          <div class="access-row">
-            <p id="access-code-state" role="status"></p>
-            <button id="access-code-open" type="button" class="outline-button">Enter access code</button>
-            <button id="access-code-forget" type="button" class="text-button" hidden>Forget</button>
-          </div>
-        </section>
-        <section id="display-sleep-section" aria-labelledby="display-sleep-title">
-          <div class="section-heading">
-            <h2 id="display-sleep-title">Display sleep</h2>
-            <p>Dims the screen after 5 minutes of inactivity. Tap to wake.</p>
-          </div>
-          <label class="check-row display-sleep-setting">
-            <input id="display-sleep-enabled" type="checkbox">
-            Use on this browser
-          </label>
-          <p id="display-sleep-status" role="status"></p>
-        </section>
-        <section id="discovery-section" aria-labelledby="discovery-title">
-          <div class="section-heading">
-            <h2 id="discovery-title">Discover speakers</h2>
-          </div>
-          <button id="discover" class="outline-button">Find speakers</button>
-          <div id="discovered" class="discovered-grid"></div>
         </section>
       </div>
     </section>
@@ -544,20 +526,125 @@
               <div id="hue-triggers" class="tile hue-rows"></div>
               <p id="hue-trigger-status" class="hue-saved" role="status"></p>
             </section>
-
-            <details class="hue-fold hue-bridge" id="hue-bridge">
-              <summary>Bridge</summary>
-              <div class="hue-row">
-                <span class="row-text"><span class="row-name">Hue Bridge</span>
-                  <span class="row-sub" id="hue-bridge-host"></span></span>
-                <button type="button" class="text-button is-danger" id="hue-disconnect">Disconnect bridge</button>
-              </div>
-            </details>
           </div>
         </section>
       </div>
     </section>
   </main>
+  <dialog id="sleep-dialog" class="sheet" aria-labelledby="music-sleep-title">
+    <form id="music-sleep-form" class="sheet-body">
+      <div class="sheet-head">
+        <h2 id="music-sleep-title">Sleep timer</h2>
+        <button type="button" class="text-button" data-sheet-close>Close</button>
+      </div>
+      <p class="sheet-hint">Fades the speaker during the last minute, then stops.</p>
+      <label class="field">Speaker
+        <select id="music-sleep-speaker"></select></label>
+      <label class="field">Stop after
+        <select id="music-sleep-minutes">
+          <option value="15">15 minutes</option>
+          <option value="30">30 minutes</option>
+          <option value="45">45 minutes</option>
+          <option value="60">1 hour</option>
+          <option value="90">90 minutes</option>
+          <option value="120">2 hours</option>
+        </select></label>
+      <p id="music-sleep-status" role="status">Choose an online speaker.</p>
+      <div class="sheet-actions">
+        <button type="submit" class="primary-button">Set timer</button>
+        <button id="music-sleep-cancel" type="button" class="text-button" disabled>Cancel timer</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="speaker-sheet" class="sheet" aria-labelledby="speaker-sheet-title">
+    <div class="sheet-body">
+      <div class="sheet-head">
+        <h2 id="speaker-sheet-title">Speaker</h2>
+        <button type="button" class="text-button" data-sheet-close>Done</button>
+      </div>
+      <p id="speaker-sheet-sub" class="sheet-hint"></p>
+      <p id="speaker-sheet-status" role="status"></p>
+      <form id="speaker-rename-form" class="sheet-form">
+        <label class="field" for="speaker-name-input">Name</label>
+        <div class="field-row">
+          <input id="speaker-name-input" name="name" type="text" maxlength="80" autocomplete="off" required>
+          <button type="submit" class="primary-button">Save</button>
+        </div>
+      </form>
+      <form id="speaker-play-together-form" class="sheet-form">
+        <fieldset>
+          <legend>Play together</legend>
+          <p class="sheet-hint">When Vivaldi starts music here, these speakers join in.</p>
+          <div class="speaker-play-together-options" data-play-together-options></div>
+        </fieldset>
+        <button type="submit" class="primary-button" disabled>Save</button>
+      </form>
+      <details class="sheet-fold">
+        <summary>Details</summary>
+        <p class="fold-line"><span>IP address</span><span id="speaker-sheet-host"></span></p>
+      </details>
+      <div class="sheet-actions">
+        <button id="speaker-remove" type="button" class="text-button is-danger">Remove speaker</button>
+      </div>
+      <div id="speaker-remove-confirm" class="sheet-confirm" hidden>
+        <p id="speaker-remove-text"></p>
+        <div class="sheet-actions">
+          <button id="speaker-remove-yes" type="button" class="danger-button">Remove</button>
+          <button id="speaker-remove-no" type="button" class="text-button">Keep speaker</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="add-speaker-sheet" class="sheet" aria-labelledby="add-speaker-title">
+    <div class="sheet-body">
+      <div class="sheet-head">
+        <h2 id="add-speaker-title">Add speaker</h2>
+        <button type="button" class="text-button" data-sheet-close>Close</button>
+      </div>
+      <p id="add-speaker-status" class="sheet-hint" role="status">Looking for speakers...</p>
+      <div id="discovered" class="settings-list"></div>
+      <div class="sheet-actions">
+        <button id="discover" type="button" class="outline-button">Search again</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="tidal-sheet" class="sheet" aria-labelledby="tidal-sheet-title">
+    <div class="sheet-body">
+      <div class="sheet-head">
+        <h2 id="tidal-sheet-title">Tidal</h2>
+        <button type="button" class="text-button" data-sheet-close>Close</button>
+      </div>
+      <p id="tidal-sheet-text" class="sheet-hint"></p>
+      <div class="sheet-actions">
+        <button id="tidal-sheet-connect" type="button" class="primary-button">Connect Tidal</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="hue-sheet" class="sheet" aria-labelledby="hue-sheet-title">
+    <div class="sheet-body">
+      <div class="sheet-head">
+        <h2 id="hue-sheet-title">Philips Hue</h2>
+        <button type="button" class="text-button" data-sheet-close>Close</button>
+      </div>
+      <p id="hue-sheet-text" class="sheet-hint"></p>
+      <details class="sheet-fold" id="hue-sheet-details">
+        <summary>Bridge details</summary>
+        <p class="fold-line"><span>Bridge IP address</span><span id="hue-sheet-host"></span></p>
+      </details>
+      <p id="hue-sheet-status" role="status"></p>
+      <div class="sheet-actions">
+        <a id="hue-sheet-lights" class="primary-button" href="#lights" data-view="lights">Open Lights</a>
+        <button id="hue-sheet-disconnect" type="button" class="text-button is-danger">Disconnect bridge</button>
+      </div>
+      <div id="hue-sheet-confirm" class="sheet-confirm" hidden>
+        <p>Disconnect the bridge? Lights will stop following the music and the sync settings are cleared.</p>
+        <div class="sheet-actions">
+          <button id="hue-sheet-confirm-yes" type="button" class="danger-button">Disconnect</button>
+          <button id="hue-sheet-confirm-no" type="button" class="text-button">Keep connected</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
   <dialog id="display-sleep-screen" aria-label="Display sleep">
     <button id="display-sleep-wake" type="button" aria-label="Wake display">
       <img id="display-sleep-artwork" alt="" hidden>
@@ -587,9 +674,9 @@
     </form>
   </dialog>
   <script src="/static/access-code.js?v=1"></script>
-  <script src="/static/app.js?v=restore-3"></script>
+  <script src="/static/app.js?v=settings-3"></script>
   <script src="/static/scenes.js?v=7"></script>
-  <script src="/static/hue.js?v=8"></script>
+  <script src="/static/hue.js?v=9"></script>
   <script src="/static/tidal-core.js?v=2"></script>
   <script src="/static/tidal-playback.js?v=2"></script>
   <script src="/static/tidal-queue.js?v=1"></script>
@@ -599,8 +686,8 @@
   <script src="/static/tidal-actions.js?v=1"></script>
   <script src="/static/tidal-commands.js?v=2"></script>
   <script src="/static/dashboard.js?v=4"></script>
-  <script src="/static/sleep.js?v=1"></script>
-  <script src="/static/fullscreen.js?v=1"></script>
+  <script src="/static/sleep.js?v=2"></script>
+  <script src="/static/fullscreen.js?v=2"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js", {scope: "/"}).catch(() => {}));
