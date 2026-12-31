@@ -2317,3 +2317,7 @@ a.primary-button {
     border-radius: 20px 20px 0 0;
   }
 }
+
+.app-page[data-page="system"] .settings-title {
+  margin-bottom: 32px;
+}
