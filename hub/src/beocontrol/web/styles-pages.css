@@ -1542,7 +1542,7 @@ body[data-focus-mode="true"] .player-layout {
 }
 
 .chip-group + .chip-group {
-  margin-top: 6px;
+  margin-top: 14px;
 }
 
 .chip-room {
