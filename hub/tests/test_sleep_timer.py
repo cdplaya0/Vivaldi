@@ -17,6 +17,7 @@ class FakeSpeaker(MozartSpeaker):
         self.online = True
         self.stopped = False
         self.fail_stop = False
+        self.fail_stop_once = False
         self.volume_changed = asyncio.Event()
 
     async def refresh(self) -> SpeakerStatus:
@@ -28,7 +29,8 @@ class FakeSpeaker(MozartSpeaker):
 
     async def playback_command(self, command: str) -> None:
         assert command == "stop"
-        if self.fail_stop:
+        if self.fail_stop or self.fail_stop_once:
+            self.fail_stop_once = False
             raise RuntimeError("stop failed")
         self.stopped = True
 
@@ -87,7 +89,7 @@ async def test_manual_volume_change_aborts_without_overwriting_it(
 
 
 @pytest.mark.asyncio
-async def test_stop_failure_restores_volume_and_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_stop_failure_leaves_faded_volume_and_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sleep_timer, "FADE_INTERVAL_SECONDS", 0.01)
     speaker = FakeSpeaker()
     speaker.fail_stop = True
@@ -96,6 +98,24 @@ async def test_stop_failure_restores_volume_and_is_reported(monkeypatch: pytest.
     await asyncio.wait_for(timers.tasks[speaker.speaker_id], 2)
     assert state.status == "error"
     assert "stop failed" in state.message
+    assert "volume left at the faded level" in state.message
+    assert speaker.volume < 40
+    assert not speaker.stopped
+
+
+@pytest.mark.asyncio
+async def test_failed_stop_is_retried_and_volume_restored_only_once_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sleep_timer, "FADE_INTERVAL_SECONDS", 0.01)
+    speaker = FakeSpeaker()
+    speaker.fail_stop_once = True
+    timers = SleepTimer()
+    state = await timers.start(speaker, 0.04)
+    await asyncio.wait_for(timers.tasks[speaker.speaker_id], 2)
+    assert state.status == "error"
+    assert "stop failed" in state.message
+    assert speaker.stopped
     assert speaker.volume == 40
 
 

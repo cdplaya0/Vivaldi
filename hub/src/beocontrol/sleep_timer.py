@@ -70,6 +70,7 @@ class SleepTimer:
         last_volume: int | None = None
         manual_change = False
         stopped = False
+        keep_faded = False
         try:
             fade_seconds = min(FADE_SECONDS, seconds)
             await asyncio.sleep(max(0, seconds - fade_seconds))
@@ -104,9 +105,18 @@ class SleepTimer:
             logger.exception("Sleep timer failed for speaker %s", speaker.speaker_id)
             state.status = "error"
             state.message = str(exc)
+            if original is not None and not stopped and not manual_change:
+                # Restoring volume on a speaker that is still playing would bring the music back loud.
+                try:
+                    await speaker.playback_command("stop")
+                    stopped = True
+                except Exception as stop_exc:
+                    logger.exception("Could not stop speaker %s after a failed fade", speaker.speaker_id)
+                    keep_faded = True
+                    state.message = f"{state.message}; playback could not be stopped ({stop_exc}); volume left at the faded level"
         finally:
             self.restoring.add(speaker.speaker_id)
-            if original is not None and last_volume is not None and not manual_change:
+            if original is not None and last_volume is not None and not manual_change and not keep_faded:
                 try:
                     status = await speaker.refresh()
                     if not status.online or status.volume is None:

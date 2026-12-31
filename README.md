@@ -126,7 +126,9 @@ volume from the start of the fade. A timer continues after the browser closes,
 but is not persisted across hub restarts. Cancelling during the fade restores
 the volume; if the volume is changed during the fade, the timer stops without
 overwriting the new setting. An unexpected hub or speaker outage during a fade
-may prevent volume restoration. Errors appear in the timer status. A hub
+may prevent volume restoration. If a fade fails, the hub tries to stop playback once more;
+the volume is restored only once playback has stopped, otherwise it stays at the faded level
+and the timer status says so. Errors appear in the timer status. A hub
 control token is required to set or cancel timers.
 
 On **Scenes**, mark scenes as favorites; their selections are saved on the hub.
