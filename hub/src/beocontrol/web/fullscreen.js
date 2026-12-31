@@ -8,7 +8,7 @@
     typeof document.exitFullscreen === "function";
 
   function updateButton() {
-    button.textContent = document.fullscreenElement ? "Exit fullscreen" : "Fullscreen";
+    button.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
   }
 
   if (!supported) {
@@ -28,7 +28,7 @@
         await document.documentElement.requestFullscreen();
       }
     } catch (error) {
-      status.textContent = `Could not change fullscreen: ${error.message}`;
+      status.textContent = `Could not change full screen: ${error.message}`;
     } finally {
       button.disabled = false;
       updateButton();

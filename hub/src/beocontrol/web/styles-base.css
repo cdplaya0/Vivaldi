@@ -103,37 +103,6 @@ label {
   gap: 12px;
 }
 
-#fullscreen-toggle {
-  min-height: 40px;
-  padding: 0 12px;
-  border: 1px solid currentColor;
-  border-radius: 2px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-#fullscreen-toggle:disabled {
-  cursor: not-allowed;
-}
-
-#fullscreen-status:not(:empty) {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  z-index: 1;
-  width: max-content;
-  max-width: min(280px, 80vw);
-  padding: 8px;
-  background: #222;
-  color: #fff;
-  font-size: 12px;
-}
-
 .status-dot {
   width: 7px;
   height: 7px;
@@ -635,35 +604,6 @@ input[type="password"] {
   color: var(--ink);
 }
 
-.speaker-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 20px;
-}
-
-.speaker-grid .card {
-  min-width: 0;
-  padding: 24px;
-  background: var(--paper-deep);
-}
-
-.speaker-grid .card h2 {
-  font-size: 21px;
-  letter-spacing: -0.025em;
-}
-
-.speaker-grid .card p {
-  margin: 6px 0;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.speaker-grid input[type="range"] {
-  width: 100%;
-  margin-top: 14px;
-  accent-color: var(--accent);
-}
-
 .scene-list .card {
   display: flex;
   justify-content: space-between;
@@ -680,8 +620,7 @@ input[type="password"] {
 
 .outline-button,
 .scene-list button,
-.track-result button,
-[data-add-speaker] {
+.track-result button{
   min-height: 46px;
   padding: 0 22px;
   border: 1px solid var(--ink);
@@ -696,8 +635,7 @@ input[type="password"] {
 
 .outline-button:hover,
 .scene-list button:hover,
-.track-result button:hover,
-[data-add-speaker]:hover {
+.track-result button:hover{
   background: var(--ink);
   color: var(--white);
 }
@@ -705,23 +643,6 @@ input[type="password"] {
 .secondary-button {
   border-color: var(--line);
   background: transparent;
-}
-
-#discovered .card {
-  padding: 18px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-#discovered .card-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-}
-
-#discovered .card p {
-  margin: 4px 0;
-  color: var(--muted);
 }
 
 .site-footer {

@@ -1,6 +1,6 @@
 "use strict";
-// The System page's Play together control: what a speaker card says it plays with, the
-// choices it offers, and that a failed read never leaves Save usable.
+// The Settings speaker sheet's Play together control: what a speaker says it plays with, the
+// choices it offers (never showing an IP address), and that a failed read never leaves Save usable.
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const test = require("node:test");
@@ -39,7 +39,7 @@ function playTogetherForm(speakerId) {
   return {form, container, saveButton};
 }
 
-test("a speaker card names every speaker it plays together with, escaped", () => {
+test("a speaker sheet names every speaker it plays together with, escaped", () => {
   const run = loadApp(noSpeakers);
   assert.equal(run("playTogetherSummary([])"), "");
   assert.equal(run("playTogetherSummary(undefined)"), "");
@@ -58,7 +58,7 @@ test("choices tick the saved speakers and mark ones that cannot be reached", () 
   const options = markup.split("</label>").filter(part => part.includes("<input"));
   assert.equal(options.length, 2);
   assert.match(options[0], /value="a@products\.bang-olufsen\.com"[^>]*checked/);
-  assert.match(options[0], /10\.0\.0\.77/);
+  assert.doesNotMatch(options[0], /10\.0\.0\.77/);
   assert.doesNotMatch(options[1], /checked/);
   assert.match(options[1], /Not reachable/);
   assert.match(run("playTogetherOptions([])"), /No other multiroom speakers/);
@@ -88,4 +88,16 @@ test("a failed read keeps Save off so an empty choice cannot be saved", async ()
 
   assert.equal(saveButton.disabled, true);
   assert.match(container.textContent, /Could not find multiroom speakers: speaker unreachable/);
+});
+
+test("a speaker row says what it plays and with whom, else Idle or Offline", () => {
+  const run = loadApp(noSpeakers);
+  const subline = speaker => run(`speakerSubline(${JSON.stringify(speaker)})`);
+  assert.equal(subline({online: false, source: "tidal"}), "Offline");
+  assert.equal(subline({online: true, source: null}), "Idle");
+  assert.equal(subline({online: true, source: "tidal"}), "Playing Tidal");
+  assert.equal(
+    subline({online: true, source: "tidal", play_together: [{name: "Den"}, {name: "Kitchen"}]}),
+    "Playing Tidal with Den and Kitchen");
+  assert.equal(subline({online: true, source: "beolink"}), "Following another speaker");
 });

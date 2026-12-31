@@ -1,11 +1,12 @@
 const favoriteScenes = document.querySelector("#favorite-scenes");
 const favoritesStatus = document.querySelector("#favorites-status");
-const healthResults = document.querySelector("#health-results");
 const musicSleepForm = document.querySelector("#music-sleep-form");
 const musicSleepSpeaker = document.querySelector("#music-sleep-speaker");
 const musicSleepMinutes = document.querySelector("#music-sleep-minutes");
 const musicSleepCancel = document.querySelector("#music-sleep-cancel");
 const musicSleepStatus = document.querySelector("#music-sleep-status");
+const musicSleepLabel = document.querySelector("#open-sleep-label");
+const musicSleepDialog = document.querySelector("#sleep-dialog");
 let favoritesGeneration = 0;
 let healthGeneration = 0;
 let timerGeneration = 0;
@@ -119,71 +120,184 @@ document.querySelector("#favorites-page").addEventListener("click", async event 
   }
 });
 
-function healthCard(name, message) {
-  return `<article class="card list-row"><span class="row-text"><strong class="row-name">${escapeMarkup(name)}</strong><span class="row-sub">${escapeMarkup(message)}</span></span></article>`;
+const attentionBanner = document.querySelector("#attention-banner");
+const tidalRowState = document.querySelector("#tidal-row-state");
+const hueRowState = document.querySelector("#hue-row-state");
+const tidalSheet = document.querySelector("#tidal-sheet");
+const hueSheet = document.querySelector("#hue-sheet");
+let serviceState = {tidal: null, hue: null, hueReachable: true};
+
+function pluralSpeakers(count) {
+  return `${count} speaker${count === 1 ? "" : "s"}`;
 }
 
-async function loadHealth() {
+// What the header says: the one thing wrong, or how many things are.
+function headerStatus({hubDown, offline, hueIssue, tidalIssue}) {
+  if (hubDown) return "Hub unavailable";
+  const parts = [];
+  if (offline) parts.push(`${pluralSpeakers(offline)} offline`);
+  if (hueIssue) parts.push("Hue unreachable");
+  if (tidalIssue) parts.push("Tidal not connected");
+  if (!parts.length) return "Connected";
+  return parts.length === 1 ? parts[0] : `${parts.length} things need attention`;
+}
+
+function tidalState(state, error) {
+  if (error) return {label: "Couldn't check", issue: false};
+  if (!state.configured) return {label: "Not set up", issue: false};
+  if (!state.connected) return {label: "Not connected", issue: true};
+  if (!state.account_actions_enabled) return {label: "Reconnect needed", issue: true};
+  return {label: "Connected", issue: false};
+}
+
+function hueState(state, reachable, error) {
+  if (error) return {label: "Couldn't check", issue: false};
+  if (!state.paired) return {label: "Not connected", issue: false};
+  if (!reachable) return {label: "Bridge unreachable", issue: true};
+  return {label: state.last_error ? "Connected · sync problem" : "Connected", issue: false};
+}
+
+function attentionItem(text, fix, action, actionLabel) {
+  return `
+    <div class="attention-item">
+      <div class="attention-text"><strong>${escapeMarkup(text)}</strong><span>${escapeMarkup(fix)}</span></div>
+      ${action ? `<button type="button" class="outline-button" data-attention-open="${escapeMarkup(action)}">${escapeMarkup(actionLabel)}</button>` : ""}
+    </div>`;
+}
+
+async function loadAttention() {
   const generation = ++healthGeneration;
-  healthResults.textContent = "Checking connections...";
   const [speakers, hue, tidal] = await Promise.allSettled([
     api("/speakers"), api("/hue/status"), api("/tidal/status")
   ]);
-  const [hueProbe, tidalProbe] = await Promise.allSettled([
-    hue.status === "fulfilled" && hue.value.paired ? api("/hue/resources") : Promise.resolve(null),
-    tidal.status === "fulfilled" && tidal.value.connected && tidal.value.account_actions_enabled
-      ? api("/tidal/library/albums") : Promise.resolve(null)
+  const [hueProbe] = await Promise.allSettled([
+    hue.status === "fulfilled" && hue.value.paired ? api("/hue/resources") : Promise.resolve(null)
   ]);
   if (generation !== healthGeneration) return;
-  const reachable = [speakers, hue, tidal].some(result => result.status === "fulfilled");
-  const cards = [healthCard("Hub", reachable
-    ? "Reachable."
-    : "Unavailable. Check that the hub is running and this device is on the same network.")];
-  if (speakers.status === "fulfilled") {
-    if (!speakers.value.length) cards.push(healthCard("Speakers", "No speakers configured. Use Discover speakers below."));
-    for (const speaker of speakers.value) {
-      cards.push(healthCard(speaker.name || speaker.speaker_id, speaker.online
-        ? "Online."
-        : "Offline. Check power, network, and the configured speaker IP."));
-    }
-  } else {
-    cards.push(healthCard("Speakers", `Could not check: ${speakers.reason.message}`));
+  const hubDown = [speakers, hue, tidal].every(result => result.status === "rejected");
+  const items = [];
+  const offlineSpeakers = speakers.status === "fulfilled"
+    ? speakers.value.filter(speaker => !speaker.online) : [];
+  for (const speaker of offlineSpeakers) {
+    items.push(attentionItem(`${speaker.name || speaker.speaker_id} is offline`,
+      "Check that it is plugged in and on the same network.", `speaker:${speaker.speaker_id}`, "Details"));
   }
-  if (hue.status === "fulfilled") {
-    const hueState = hue.value;
-    cards.push(healthCard("Hue", !hueState.paired
-      ? "Not paired. Connect a bridge on the Lights page."
-      : hueProbe.status === "rejected"
-        ? `Bridge unreachable: ${hueProbe.reason.message}. Check its power, network, and IP on the Lights page.`
-      : hueState.last_error
-        ? `Bridge reachable; last sync error: ${hueState.last_error}. Check the Lights page.`
-        : "Bridge reachable."));
-  } else {
-    cards.push(healthCard("Hue", `Could not check: ${hue.reason.message}`));
+  const hueReachable = hueProbe.status === "fulfilled";
+  const hueResult = hueState(hue.value, hueReachable, hue.status === "rejected");
+  const tidalResult = tidalState(tidal.value, tidal.status === "rejected");
+  if (hueResult.issue) {
+    items.push(attentionItem("The Hue bridge can't be reached",
+      "Check that it is powered on and connected to your network.", "hue", "Bridge details"));
   }
-  if (tidal.status === "fulfilled") {
-    const state = tidal.value;
-    cards.push(healthCard("Tidal", !state.configured
-      ? "Not configured. Set up a Tidal API client in the hub."
-      : !state.connected
-        ? "Not connected. Connect your account on the Listen page."
-        : !state.account_actions_enabled
-          ? "Account saved; reconnect on Listen to enable library access. Connection not tested."
-          : tidalProbe.status === "rejected"
-            ? `Library connection failed: ${tidalProbe.reason.message}. Check the network or reconnect on Listen.`
-            : "Connected; library access verified."));
-  } else {
-    cards.push(healthCard("Tidal", `Could not check: ${tidal.reason.message}`));
+  if (tidalResult.issue) {
+    items.push(attentionItem(tidalResult.label === "Not connected" ? "Tidal isn't connected" : "Tidal needs to be reconnected",
+      "Connect your account to play music from your library.", "tidal",
+      tidalResult.label === "Not connected" ? "Connect" : "Reconnect"));
   }
-  healthResults.innerHTML = cards.join("");
+  if (hubDown) {
+    items.push(attentionItem("Can't reach the hub",
+      "Check that it is running and this device is on the same network.", "", ""));
+  }
+  serviceState = {tidal: tidal.status === "fulfilled" ? tidal.value : null,
+    hue: hue.status === "fulfilled" ? hue.value : null, hueReachable};
+  attentionBanner.innerHTML = items.join("");
+  attentionBanner.hidden = !items.length;
+  tidalRowState.textContent = tidalResult.label;
+  hueRowState.textContent = hueResult.label;
+  connectionLabel.textContent = headerStatus({
+    hubDown, offline: offlineSpeakers.length, hueIssue: hueResult.issue, tidalIssue: tidalResult.issue
+  });
 }
 
-document.querySelector("#health-refresh").addEventListener("click", loadHealth);
+function openTidalSheet() {
+  const state = serviceState.tidal;
+  const connect = document.querySelector("#tidal-sheet-connect");
+  const text = document.querySelector("#tidal-sheet-text");
+  connect.hidden = false;
+  if (!state) {
+    text.textContent = "Tidal could not be checked right now. Try again in a moment.";
+    connect.hidden = true;
+  } else if (!state.configured) {
+    text.textContent = "Tidal can't be connected yet because the hub has no Tidal app details. The README explains the setup.";
+    connect.hidden = true;
+  } else if (!state.connected) {
+    text.textContent = "Connect your Tidal account to play music from your library.";
+    connect.textContent = "Connect Tidal";
+  } else if (!state.account_actions_enabled) {
+    text.textContent = "Reconnect to turn on favorites, playlists and your library.";
+    connect.textContent = "Reconnect Tidal";
+  } else {
+    text.textContent = "Your Tidal account is connected.";
+    connect.textContent = "Reconnect Tidal";
+  }
+  openSheet(tidalSheet);
+}
+
+function openHueSheet() {
+  const state = serviceState.hue;
+  const paired = Boolean(state && state.paired);
+  const text = document.querySelector("#hue-sheet-text");
+  document.querySelector("#hue-sheet-status").textContent = "";
+  document.querySelector("#hue-sheet-confirm").hidden = true;
+  document.querySelector("#hue-sheet-details").hidden = !paired;
+  document.querySelector("#hue-sheet-disconnect").hidden = !paired;
+  document.querySelector("#hue-sheet-lights").textContent = paired ? "Open Lights" : "Connect a bridge";
+  document.querySelector("#hue-sheet-host").textContent = paired ? state.bridge_host || "Unknown" : "";
+  if (!state) text.textContent = "The Hue bridge could not be checked right now.";
+  else if (!paired) text.textContent = "Connect a Hue bridge to match your lights to the music.";
+  else if (!serviceState.hueReachable) text.textContent = "The bridge can't be reached. Check that it is powered on and connected to your network.";
+  else text.textContent = "Your Hue bridge is connected.";
+  openSheet(hueSheet);
+}
+
+async function disconnectHue() {
+  const status = document.querySelector("#hue-sheet-status");
+  const token = await requestAccessCode();
+  if (!token) return;
+  try {
+    await api("/hue/pair", {method: "DELETE", headers: {"X-BEO-TOKEN": token}});
+    hueSheet.close();
+    await loadAttention();
+  } catch (error) {
+    status.textContent = `Could not disconnect: ${error.message}`;
+  }
+}
+
+document.querySelector("#tidal-row").addEventListener("click", openTidalSheet);
+document.querySelector("#hue-row").addEventListener("click", openHueSheet);
+document.querySelector("#tidal-sheet-connect").addEventListener("click", () => {
+  window.location.assign("/tidal/connect");
+});
+document.querySelector("#hue-sheet-lights").addEventListener("click", () => hueSheet.close());
+document.querySelector("#hue-sheet-disconnect").addEventListener("click", () => {
+  document.querySelector("#hue-sheet-confirm").hidden = false;
+});
+document.querySelector("#hue-sheet-confirm-no").addEventListener("click", () => {
+  document.querySelector("#hue-sheet-confirm").hidden = true;
+});
+document.querySelector("#hue-sheet-confirm-yes").addEventListener("click", disconnectHue);
+attentionBanner.addEventListener("click", event => {
+  const button = event.target.closest("[data-attention-open]");
+  if (!button) return;
+  const target = button.dataset.attentionOpen;
+  if (target === "tidal") openTidalSheet();
+  else if (target === "hue") openHueSheet();
+  else if (target.startsWith("speaker:")) openSpeakerSheet(target.slice("speaker:".length));
+});
+
+function sleepButtonLabel(state) {
+  if (!state) return "Sleep timer";
+  if (state.status === "fading") return "Sleep · fading";
+  if (state.status !== "waiting") return "Sleep timer";
+  const remaining = Math.max(1, Math.ceil((Date.parse(state.ends_at) - Date.now()) / 60000));
+  return `Sleep in ${remaining} min`;
+}
 
 function renderMusicTimer(state) {
   const active = state && (state.status === "waiting" || state.status === "fading");
   musicTimerActive = Boolean(active);
   musicSleepCancel.disabled = !active || timerSaving;
+  musicSleepLabel.textContent = sleepButtonLabel(state);
   if (!state) {
     musicSleepStatus.textContent = "No sleep timer is set for this speaker.";
   } else if (active) {
@@ -205,6 +319,7 @@ async function loadMusicTimer() {
   if (!speaker) {
     musicTimerActive = false;
     musicSleepCancel.disabled = true;
+    musicSleepLabel.textContent = sleepButtonLabel(null);
     musicSleepStatus.textContent = "Choose an online speaker.";
     return;
   }
@@ -257,7 +372,7 @@ musicSleepSpeaker.addEventListener("change", loadMusicTimer);
 async function loadMusicTimerSpeakers() {
   try {
     const speakers = await api("/speakers");
-    const selected = musicSleepSpeaker.value;
+    const selected = musicSleepSpeaker.value || document.querySelector("#tidal-speaker").value;
     musicSleepSpeaker.innerHTML = speakers.map(speaker => `
       <option value="${escapeMarkup(speaker.speaker_id)}">${escapeMarkup(speaker.name || speaker.speaker_id)}${speaker.online ? "" : " (offline)"}</option>`).join("");
     if (speakers.some(speaker => speaker.speaker_id === selected)) musicSleepSpeaker.value = selected;
@@ -266,19 +381,27 @@ async function loadMusicTimerSpeakers() {
     musicSleepStatus.textContent = `Could not load speakers: ${error.message}`;
   }
 }
+document.querySelector("#open-sleep").addEventListener("click", async () => {
+  const playOn = document.querySelector("#tidal-speaker").value;
+  if (playOn && [...musicSleepSpeaker.options].some(option => option.value === playOn)) {
+    musicSleepSpeaker.value = playOn;
+  }
+  openSheet(musicSleepDialog);
+  await loadMusicTimer();
+});
 window.addEventListener("view-changed", () => {
   if (document.body.dataset.view === "favorites") loadFavorites();
-  if (document.body.dataset.view === "system") {
-    loadHealth();
-    loadMusicTimerSpeakers();
-  }
+  if (document.body.dataset.view === "system") loadAttention();
+  if (document.body.dataset.view === "listen") loadMusicTimerSpeakers();
 });
-window.addEventListener("speakers-updated", loadMusicTimerSpeakers);
-if (document.body.dataset.view === "favorites") loadFavorites();
-if (document.body.dataset.view === "system") {
-  loadHealth();
+window.addEventListener("speakers-updated", () => {
   loadMusicTimerSpeakers();
-}
+  loadAttention();
+});
+if (document.body.dataset.view === "favorites") loadFavorites();
+loadAttention();
+loadMusicTimerSpeakers();
 window.setInterval(() => {
-  if (document.body.dataset.view === "system") loadMusicTimer();
-}, 5000);
+  if (document.body.dataset.view === "system") loadAttention();
+  loadMusicTimer();
+}, 30000);

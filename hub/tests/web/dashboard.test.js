@@ -42,7 +42,8 @@ function createHarness() {
       return response;
     },
     escapeMarkup: text => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;"),
-    requestAccessCode: async () => "token",
+    requestAccessCode: async () => "token", openSheet() {}, openSpeakerSheet() {},
+    connectionLabel: element("#connection-label"),
     showView() {}, openCollection() {}, loadLibrary() {},
   });
   vm.runInContext(source, context);
@@ -103,16 +104,39 @@ test("a scene tile shows Started, or the failure, on the tile", async () => {
   assert.equal(tileStatus.textContent, "Could not start: offline");
 });
 
-test("health distinguishes connection failures from saved configuration", async () => {
+test("the banner names each thing needing attention in plain words, and the header counts it", async () => {
   const h = createHarness();
+  h.responses.set("/speakers", [
+    {speaker_id: "s1", name: "Living room", online: true},
+    {speaker_id: "s2", name: "Kitchen", online: false},
+  ]);
   h.responses.set("/hue/resources", new Error("bridge offline"));
-  h.responses.set("/tidal/library/albums", new Error("access denied"));
-  await h.run("loadHealth()");
-  const output = h.element("#health-results").innerHTML;
-  assert.match(output, /Living room/);
-  assert.match(output, /Bridge unreachable: bridge offline/);
-  assert.match(output, /Library connection failed: access denied/);
-  assert.doesNotMatch(output, /library access verified/);
+  h.responses.set("/tidal/status", {configured: true, connected: false});
+  await h.run("loadAttention()");
+  const banner = h.element("#attention-banner");
+  assert.equal(banner.hidden, false);
+  assert.match(banner.innerHTML, /Kitchen is offline/);
+  assert.doesNotMatch(banner.innerHTML, /Living room/);
+  assert.match(banner.innerHTML, /The Hue bridge can&#39;t be reached|The Hue bridge can't be reached/);
+  assert.match(banner.innerHTML, /Tidal isn.{1,5}t connected/);
+  assert.equal(h.element("#connection-label").textContent, "3 things need attention");
+  assert.equal(h.element("#tidal-row-state").textContent, "Not connected");
+  assert.equal(h.element("#hue-row-state").textContent, "Bridge unreachable");
+});
+
+test("one offline speaker reads 1 speaker offline in the header", async () => {
+  const h = createHarness();
+  h.responses.set("/speakers", [{speaker_id: "s2", name: "Kitchen", online: false}]);
+  await h.run("loadAttention()");
+  assert.equal(h.element("#connection-label").textContent, "1 speaker offline");
+});
+
+test("the banner stays hidden when every speaker and service is fine", async () => {
+  const h = createHarness();
+  await h.run("loadAttention()");
+  assert.equal(h.element("#attention-banner").hidden, true);
+  assert.equal(h.element("#connection-label").textContent, "Connected");
+  assert.equal(h.element("#hue-row-state").textContent, "Connected");
 });
 
 test("sleep timer sends the selected speaker and reports cancellation", async () => {
@@ -123,7 +147,7 @@ test("sleep timer sends the selected speaker and reports cancellation", async ()
     status: "waiting", ends_at: new Date(Date.now() + 1800000).toISOString()
   });
   await h.run('changeMusicTimer("PUT")');
-  const request = h.requests.at(-1);
+  const request = h.requests.find(entry => entry.options.method === "PUT");
   assert.equal(request.options.body, JSON.stringify({minutes: 30}));
   assert.equal(request.options.headers["X-BEO-TOKEN"], "token");
   assert.equal(h.element("#music-sleep-cancel").disabled, false);
@@ -131,4 +155,5 @@ test("sleep timer sends the selected speaker and reports cancellation", async ()
   await h.run('changeMusicTimer("DELETE")');
   assert.equal(h.element("#music-sleep-cancel").disabled, true);
   assert.match(h.element("#music-sleep-status").textContent, /cancelled/);
+  assert.equal(h.element("#open-sleep-label").textContent, "Sleep timer");
 });
