@@ -1,5 +1,5 @@
 const favoriteScenes = document.querySelector("#favorite-scenes");
-const favoriteScenesStatus = document.querySelector("#favorite-scenes-status");
+const favoritesStatus = document.querySelector("#favorites-status");
 const healthResults = document.querySelector("#health-results");
 const musicSleepForm = document.querySelector("#music-sleep-form");
 const musicSleepSpeaker = document.querySelector("#music-sleep-speaker");
@@ -12,63 +12,89 @@ let timerGeneration = 0;
 let timerSaving = false;
 let musicTimerActive = false;
 
+function sceneRooms(scene, speakers) {
+  const names = new Map(speakers.map(speaker => [speaker.speaker_id, speaker.name || speaker.speaker_id]));
+  const ids = scene.actions.map(action => action.speaker_id);
+  if (scene.music) ids.push(scene.music.speaker_id);
+  const rooms = [...new Set(ids.map(id => names.get(id) || id))];
+  if (scene.hue_scene_id) rooms.push("Lights");
+  return rooms.join(", ");
+}
+
+function shelfItem(kind, item) {
+  const sub = kind === "albums" ? item.artist : item.description;
+  const art = item.artwork_url
+    ? `<img src="${escapeMarkup(item.artwork_url)}" alt="" loading="lazy">`
+    : "";
+  return `
+    <button type="button" class="shelf-item" data-dashboard-kind="${escapeMarkup(kind)}"
+      data-dashboard-id="${escapeMarkup(item.id)}" data-dashboard-title="${escapeMarkup(item.title)}">
+      <span class="shelf-art">${art}</span>
+      <strong>${escapeMarkup(item.title)}</strong>
+      ${sub ? `<span>${escapeMarkup(sub)}</span>` : ""}
+    </button>`;
+}
+
 async function loadFavorites() {
   const generation = ++favoritesGeneration;
-  favoriteScenesStatus.textContent = "Loading scenes...";
-  for (const kind of ["albums", "playlists"]) {
-    document.querySelector(`#favorite-${kind}-status`).textContent = "Loading...";
-  }
-  const [scenes, albums, playlists] = await Promise.allSettled([
-    api("/scenes"), api("/tidal/library/albums"), api("/tidal/library/playlists")
+  favoritesStatus.textContent = "";
+  const [scenes, speakers, status] = await Promise.allSettled([
+    api("/scenes"), api("/speakers"), api("/tidal/status")
   ]);
+  const tidalConnected = status.status !== "fulfilled" || status.value.connected;
+  const [albums, playlists] = tidalConnected
+    ? await Promise.allSettled([api("/tidal/library/albums"), api("/tidal/library/playlists")])
+    : [null, null];
   if (generation !== favoritesGeneration) return;
   if (scenes.status === "fulfilled") {
+    const names = speakers.status === "fulfilled" ? speakers.value : [];
     const items = scenes.value.filter(scene => scene.favorite);
-    favoriteScenes.innerHTML = items.map(scene => `
-      <article class="card list-row">
-        <strong class="row-name">${escapeMarkup(scene.name)}</strong>
-        <button type="button" class="outline-button" data-favorite-scene-apply="${escapeMarkup(scene.id)}">Apply</button>
-      </article>`).join("");
-    favoriteScenesStatus.textContent = items.length ? "" : "Mark a scene as a favorite on the Scenes page.";
+    favoriteScenes.innerHTML = items.length ? items.map(scene => `
+      <button type="button" class="scene-tile" data-favorite-scene-apply="${escapeMarkup(scene.id)}">
+        <span class="scene-tile-text">
+          <strong>${escapeMarkup(scene.name)}</strong>
+          <span>${escapeMarkup(sceneRooms(scene, names))}</span>
+        </span>
+        <span class="scene-tile-play" aria-hidden="true"></span>
+        <span class="scene-tile-status" role="status"></span>
+      </button>`).join("")
+      : '<p class="shelf-empty">No favorite scenes. Star a scene on <a href="#scenes">Scenes</a>.</p>';
   } else {
-    favoriteScenes.innerHTML = "";
-    favoriteScenesStatus.textContent = `Could not load scenes: ${scenes.reason.message}`;
+    favoriteScenes.innerHTML = `<p class="shelf-empty">Could not load scenes: ${escapeMarkup(scenes.reason.message)}</p>`;
   }
+  document.querySelector("#favorites-connect").hidden = tidalConnected;
+  for (const kind of ["albums", "playlists"]) {
+    document.querySelector(`#favorite-${kind}-section`).hidden = !tidalConnected;
+  }
+  if (!tidalConnected) return;
   for (const [kind, result] of [["albums", albums], ["playlists", playlists]]) {
     const container = document.querySelector(`#favorite-${kind}`);
-    const status = document.querySelector(`#favorite-${kind}-status`);
-    if (result.status === "rejected") {
-      container.innerHTML = "";
-      status.textContent = `Could not load saved ${kind}: ${result.reason.message}`;
-      continue;
-    }
-    container.innerHTML = result.value.items.map(item => `
-      <article class="card list-row">
-        <strong class="row-name">${escapeMarkup(item.title)}</strong>
-        <button type="button" class="outline-button" data-dashboard-kind="${escapeMarkup(kind)}"
-          data-dashboard-id="${escapeMarkup(item.id)}"
-          data-dashboard-title="${escapeMarkup(item.title)}">Open</button>
-      </article>`).join("");
-    status.textContent = result.value.items.length
-      ? (result.value.next_cursor ? "Showing the first page. Browse all for more." : "")
-      : `No saved ${kind} found.`;
+    container.innerHTML = result.status === "rejected"
+      ? `<p class="shelf-empty">Could not load saved ${kind}: ${escapeMarkup(result.reason.message)}</p>`
+      : result.value.items.length
+        ? result.value.items.map(item => shelfItem(kind, item)).join("")
+        : `<p class="shelf-empty">No saved ${kind}. Save music in Tidal.</p>`;
   }
 }
 
-document.querySelector("#favorites-refresh").addEventListener("click", loadFavorites);
 document.querySelector("#favorites-page").addEventListener("click", async event => {
   const scene = event.target.closest("[data-favorite-scene-apply]");
   if (scene) {
-    const token = requireHubToken(favoriteScenesStatus);
+    const tileStatus = scene.querySelector(".scene-tile-status");
+    const token = requireHubToken(tileStatus);
     if (!token) return;
     scene.disabled = true;
+    tileStatus.textContent = "";
     try {
       const results = await api(`/scenes/${encodeURIComponent(scene.dataset.favoriteSceneApply)}/apply`, {
         method: "POST", headers: {"X-BEO-TOKEN": token}
       });
-      favoriteScenesStatus.textContent = formatSceneResults(results);
+      const failed = results.find(result => result.status !== "ok");
+      tileStatus.textContent = failed
+        ? `Could not start: ${failed.message || failed.status}`
+        : "Started";
     } catch (error) {
-      favoriteScenesStatus.textContent = `Could not apply scene: ${error.message}`;
+      tileStatus.textContent = `Could not start: ${error.message}`;
     } finally {
       scene.disabled = false;
     }
@@ -78,8 +104,7 @@ document.querySelector("#favorites-page").addEventListener("click", async event 
   const browse = event.target.closest("[data-favorites-browse]");
   if (!collection && !browse) return;
   if (player.hidden) {
-    const kind = collection ? collection.dataset.dashboardKind : browse.dataset.favoritesBrowse;
-    document.querySelector(`#favorite-${kind}-status`).textContent =
+    favoritesStatus.textContent =
       "The Tidal player is not ready. Check the Tidal connection on Listen and try again.";
     return;
   }
