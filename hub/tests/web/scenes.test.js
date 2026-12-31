@@ -1,4 +1,6 @@
 "use strict";
+// Scenes page logic: the editor payload, card facts and the plain-words result on a card.
+// Source: the Scenes page rebuild brief (keep source, sound, grouping and fade values on save; /scenes payloads unchanged).
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -8,71 +10,113 @@ const vm = require("node:vm");
 const source = fs.readFileSync(
   path.join(__dirname, "..", "..", "src", "beocontrol", "web", "scenes.js"), "utf8");
 
-function createHarness(respond) {
-  const elements = new Map();
-  function element(selector) {
-    if (!elements.has(selector)) {
-      elements.set(selector, {
-        listeners: {}, value: "", innerHTML: "", textContent: "", hidden: false,
-        addEventListener(name, fn) { this.listeners[name] = fn; },
-        get selectedOptions() {
-          const option = [...this.innerHTML.matchAll(/<option value="([^"]*)"([^>]*)>/g)]
-            .find(match => match[1] === this.value);
-          const title = option?.[2].match(/data-title="([^"]*)"/)?.[1];
-          return option ? [{dataset: {title}}] : [];
-        },
-      });
-    }
-    return elements.get(selector);
-  }
-  const form = element("#scene-editor");
-  form.elements = Object.fromEntries(
-    ["music_kind", "music_speaker_id", "music_query", "music_collection_id"]
-      .map(name => [name, element(name)]));
-  const requests = [];
+function load() {
+  const stub = () => ({
+    addEventListener() {}, querySelectorAll: () => [], querySelector: () => stub(),
+    elements: {}, classList: {toggle() {}}, textContent: "", innerHTML: "",
+  });
   const context = vm.createContext({
-    document: {querySelector: element},
-    URLSearchParams, encodeURIComponent,
-    api: async url => {
-      requests.push(url);
-      if (url === "/scenes") return [];
-      return respond(url);
-    },
-    escapeMarkup: String,
-    scenesStatus: element("#scenes-status"),
+    document: {querySelector: stub, addEventListener() {}},
+    api: async () => [], escapeMarkup: String, scenesStatus: stub(),
+    URLSearchParams, encodeURIComponent, clearTimeout, setTimeout,
   });
   vm.runInContext(source, context);
-  return {element, form, requests, run: code => vm.runInContext(code, context)};
+  return code => vm.runInContext(code, context);
 }
 
-const settle = () => new Promise(resolve => setImmediate(resolve));
+const run = load();
+const NOW = "2026-12-31T08:00:00.000Z";
+const build = (state, name) => JSON.parse(JSON.stringify(
+  run(`buildScenePayload(${JSON.stringify(state)}, ${JSON.stringify(name)}, "${NOW}")`)));
 
-test("music search on Enter preserves the speaker when switching types", async () => {
-  const h = createHarness(url => url.startsWith("/tidal/search?")
-    ? {playlists: [{id: "p1", title: "Focus"}]}
-    : {items: [], next_cursor: null});
-  h.run('sceneSpeakers = [{speaker_id: "s1", name: "Room"}]');
-  h.form.elements.music_kind.value = "playlists";
-  h.form.elements.music_speaker_id.value = "s1";
-  h.form.elements.music_kind.listeners.change();
-  await settle();
-  assert.match(h.form.elements.music_speaker_id.innerHTML, /value="s1" selected/);
-  h.form.elements.music_query.value = "focus";
-  let prevented = false;
-  h.form.elements.music_query.listeners.keydown({key: "Enter", preventDefault() { prevented = true; }});
-  await settle();
-  assert.equal(prevented, true);
-  assert.ok(h.requests.includes("/tidal/search?q=focus&kind=playlists"));
-  assert.match(h.form.elements.music_collection_id.innerHTML, /Focus/);
+const dinner = {
+  id: "dinner-party", name: "Dinner party", favorite: true,
+  created_at: "2026-12-30T20:00:00Z", updated_at: "2026-12-30T20:00:00Z",
+  hue_scene_id: "hs-0-7",
+  music: {speaker_id: "living-room", kind: "playlists", collection_id: "pl1", title: "Dinner jazz"},
+  actions: [{speaker_id: "living-room", volume: 28, source: "hdmi", fade_seconds: 5,
+    sound: {bass: 2}, grouping: {leader_id: "living-room", member_ids: ["kitchen"]}}],
+};
+
+test("saving keeps source, sound, grouping and fade values and the scene's other fields", () => {
+  const result = build({
+    scene: dinner, hueSceneId: "hs-0-7", music: dinner.music,
+    rows: [{speaker_id: "living-room", included: true, volume: 35, original: dinner.actions[0]}],
+  }, "Dinner party");
+  assert.equal(result.id, "dinner-party");
+  assert.deepEqual(result.scene.actions, [{...dinner.actions[0], volume: 35}]);
+  assert.equal(result.scene.favorite, true);
+  assert.equal(result.scene.created_at, dinner.created_at);
+  assert.equal(result.scene.updated_at, NOW);
 });
 
-test("saved music remains selectable when library loading fails", async () => {
-  const h = createHarness(() => { throw new Error("offline"); });
-  h.form.elements.music_kind.value = "albums";
-  h.run('setSceneMusicKind({speaker_id: "s1", collection_id: "a1", title: "Saved album"})');
-  await settle();
-  assert.equal(h.form.elements.music_collection_id.value, "a1");
-  assert.match(h.form.elements.music_collection_id.innerHTML, /Saved album \(saved selection\)/);
-  assert.match(h.element("#scene-music-status").textContent, /offline/);
-  assert.equal(h.form.elements.music_collection_id.disabled, false);
+test("a speaker that is switched off is dropped and an untouched volume stays null", () => {
+  const result = build({
+    scene: null, hueSceneId: "", music: null,
+    rows: [
+      {speaker_id: "kitchen", included: true, volume: null, original: {}},
+      {speaker_id: "bedroom", included: false, volume: 40, original: {}},
+    ],
+  }, "Late snack!");
+  assert.equal(result.id, "late-snack");
+  assert.deepEqual(result.scene.actions, [{speaker_id: "kitchen", volume: null}]);
+  assert.equal(result.scene.hue_scene_id, null);
+  assert.equal(result.scene.music, null);
+});
+
+test("music with no saved speaker plays on the first included speaker", () => {
+  const music = {kind: "albums", collection_id: "al9", title: "Carrie & Lowell", speaker_id: ""};
+  const result = build({
+    scene: null, hueSceneId: "", music,
+    rows: [{speaker_id: "bedroom", included: true, volume: 15, original: {}}],
+  }, "Wind down");
+  assert.deepEqual(result.scene.music,
+    {kind: "albums", speaker_id: "bedroom", collection_id: "al9", title: "Carrie & Lowell"});
+});
+
+test("the editor refuses an empty scene, a missing name and music with no speaker", () => {
+  const empty = {scene: null, hueSceneId: "", music: null, rows: []};
+  assert.match(build(empty, "Quiet").error, /lights, music or a speaker/);
+  assert.match(build({...empty, hueSceneId: "hs-1"}, "  ").error, /name/);
+  const music = {kind: "albums", collection_id: "al9", title: "Blue", speaker_id: ""};
+  assert.match(build({...empty, music}, "Blue").error, /Include a speaker/);
+});
+
+test("card facts name the Hue scene and room, the music and speaker, and speakers with volume", () => {
+  const facts = JSON.parse(JSON.stringify(run(`
+    sceneSpeakers = [{speaker_id: "living-room", name: "Living room"}, {speaker_id: "kitchen", name: "Kitchen"}];
+    sceneFacts(${JSON.stringify({
+      ...dinner,
+      actions: [{speaker_id: "living-room", volume: 28}, {speaker_id: "kitchen", volume: null}],
+    })}, {paired: true, scenes: [{id: "hs-0-7", name: "Savanna sunset", group_name: "Living room"}]})`)));
+  assert.deepEqual(facts.map(fact => [fact.kind, fact.text]), [
+    ["lights", "Savanna sunset · Living room"],
+    ["music", "Dinner jazz · Living room"],
+    ["speakers", "Living room 28%, Kitchen"],
+  ]);
+  assert.match(facts[0].color, /^hsl\(/);
+});
+
+test("a scene with only a speaker shows one fact line", () => {
+  const facts = run(`sceneFacts({actions: [{speaker_id: "kitchen", volume: 22}], hue_scene_id: null, music: null},
+    {paired: false, scenes: []})`);
+  assert.equal(facts.length, 1);
+});
+
+test("the result on a card says Started or what failed in plain words", () => {
+  const names = id => ({bedroom: "Bedroom"}[id] || id);
+  const outcome = results => JSON.parse(JSON.stringify(
+    run(`describeSceneOutcome(${JSON.stringify(results)}, id => (${names.toString()})(id))`)));
+  assert.deepEqual(outcome([{speaker_id: "bedroom", status: "ok"}, {hue_scene_id: "hs", status: "ok"}]),
+    {ok: true, text: "Started"});
+  assert.deepEqual(outcome([{speaker_id: "bedroom", status: "offline"}, {hue_scene_id: "hs", status: "error", message: "bridge busy"}]),
+    {ok: false, text: "Bedroom is offline. The lights failed: bridge busy"});
+  assert.deepEqual(outcome([{music_speaker_id: "bedroom", status: "error"}]),
+    {ok: false, text: "Bedroom did not respond"});
+  assert.equal(outcome([]).ok, false);
+});
+
+test("API error text shows only its detail sentence", () => {
+  assert.equal(run(`plainError(new Error('{"detail":"Scene already exists"}'))`), "Scene already exists");
+  assert.equal(run(`plainError(new Error("offline"))`), "offline");
 });
