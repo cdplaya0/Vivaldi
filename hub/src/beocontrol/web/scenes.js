@@ -1,242 +1,484 @@
+const sceneSheet = document.querySelector("#scene-sheet");
 const sceneEditor = document.querySelector("#scene-editor");
-const sceneCapture = document.querySelector("#scene-capture");
-const sceneActions = document.querySelector("#scene-actions");
+const sceneEditorStatus = document.querySelector("#scene-editor-status");
+const sceneGrid = document.querySelector("#scenes");
 let savedScenes = [];
 let sceneSpeakers = [];
-let editingScene = null;
+let sceneHue = {paired: false, scenes: []};
+let editor = null;
 let sceneHueGeneration = 0;
 let sceneMusicGeneration = 0;
 let sceneMusicItems = [];
 let sceneMusicCursor = null;
+let sceneMusicKind = "albums";
+
+// ---- Plain-language helpers (pure, covered by tests) ----
+
+// The API answers errors as {"detail": "..."} text; show only the sentence.
+function plainError(error) {
+  const text = String(error?.message ?? error ?? "").trim();
+  try {
+    const detail = JSON.parse(text).detail;
+    if (typeof detail === "string") return detail;
+  } catch { /* not JSON: use the text */ }
+  return text || "Something went wrong";
+}
+
+// A stable dot colour per Hue room, because the hub does not report scene colours.
+function sceneDotColor(name) {
+  if (!name) return "var(--line)";
+  let hash = 0;
+  for (const character of name) hash = (hash * 31 + character.codePointAt(0)) % 360;
+  return `hsl(${hash} 55% 52%)`;
+}
+
+function sceneSpeakerName(speakerId) {
+  const speaker = sceneSpeakers.find(item => item.speaker_id === speakerId);
+  return speaker?.name || speakerId;
+}
+
+function sceneFacts(scene, hue = sceneHue) {
+  const facts = [];
+  if (scene.hue_scene_id) {
+    const found = hue.scenes.find(item => item.id === scene.hue_scene_id);
+    facts.push(found
+      ? {kind: "lights", text: found.group_name ? `${found.name} · ${found.group_name}` : found.name,
+         color: sceneDotColor(found.group_name || found.name)}
+      : {kind: "lights", text: hue.paired ? "Hue scene not found" : "Hue scene", color: sceneDotColor("")});
+  }
+  if (scene.music) {
+    facts.push({kind: "music", text: `${scene.music.title} · ${sceneSpeakerName(scene.music.speaker_id)}`});
+  }
+  if (scene.actions.length) {
+    facts.push({
+      kind: "speakers",
+      text: scene.actions.map(action => {
+        const name = sceneSpeakerName(action.speaker_id);
+        return action.volume == null ? name : `${name} ${action.volume}%`;
+      }).join(", ")
+    });
+  }
+  return facts;
+}
+
+// The apply endpoint answers 200 with one result per part; say what went wrong in plain words.
+function describeSceneOutcome(results, nameOf = sceneSpeakerName) {
+  if (!results.length) return {ok: false, text: "Nothing to start: this scene has no lights, music or speakers."};
+  const problems = results.filter(result => result.status !== "ok").map(result => {
+    const who = result.hue_scene_id ? "The lights"
+      : result.music_speaker_id ? nameOf(result.music_speaker_id) : nameOf(result.speaker_id);
+    if (result.status === "offline") return `${who} is offline`;
+    return result.message ? `${who} failed: ${result.message}` : `${who} did not respond`;
+  });
+  return problems.length ? {ok: false, text: problems.join(". ")} : {ok: true, text: "Started"};
+}
+
+// Builds the /scenes payload from the editor; keeps every field the editor does not show.
+function buildScenePayload(state, name, now = new Date().toISOString()) {
+  const trimmed = name.trim();
+  const id = state.scene?.id || trimmed.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  if (!trimmed || !id) return {error: "Enter a scene name containing a letter or number."};
+  const included = state.rows.filter(row => row.included);
+  let music = null;
+  if (state.music) {
+    const speakerId = state.music.speaker_id || included[0]?.speaker_id;
+    if (!speakerId) return {error: "Include a speaker to play the music on."};
+    music = {kind: state.music.kind, speaker_id: speakerId,
+      collection_id: state.music.collection_id, title: state.music.title};
+  }
+  if (!included.length && !state.hueSceneId && !music) {
+    return {error: "Choose lights, music or a speaker for this scene."};
+  }
+  const actions = included.map(row => ({...row.original, speaker_id: row.speaker_id, volume: row.volume}));
+  return {
+    id,
+    scene: {...state.scene, id, name: trimmed, created_at: state.scene?.created_at || now, updated_at: now,
+      actions, hue_scene_id: state.hueSceneId || null, music}
+  };
+}
+
+function showSceneResult(element, text, isError = false) {
+  element.textContent = text;
+  element.classList.toggle("is-error", isError);
+  clearTimeout(element.resultTimer);
+  element.resultTimer = setTimeout(() => { element.textContent = ""; }, isError ? 8000 : 3500);
+}
+
+// ---- List ----
+
+function renderFact(fact) {
+  const icon = fact.kind === "lights"
+    ? `<span class="fact-dot" style="background:${fact.color}"></span>`
+    : `<span class="fact-icon fact-${fact.kind}" aria-hidden="true"></span>`;
+  return `<li>${icon}<span>${escapeMarkup(fact.text)}</span></li>`;
+}
+
+function renderScenes() {
+  sceneGrid.innerHTML = savedScenes.map(scene => {
+    const id = escapeMarkup(scene.id);
+    return `
+      <article class="scene-card" data-scene-card="${id}">
+        <header class="scene-card-head">
+          <h2>${escapeMarkup(scene.name)}</h2>
+          <button type="button" class="icon-button star-button" data-scene-favorite="${id}"
+            aria-pressed="${scene.favorite ? "true" : "false"}"
+            aria-label="${scene.favorite ? "Remove from favorites" : "Add to favorites"}"></button>
+          <div class="scene-menu-wrap">
+            <button type="button" class="icon-button menu-button" data-scene-menu="${id}"
+              aria-haspopup="menu" aria-expanded="false" aria-label="More for ${escapeMarkup(scene.name)}"></button>
+            <div class="scene-menu" role="menu" hidden>
+              <button type="button" role="menuitem" data-scene-edit="${id}">Edit</button>
+              <button type="button" role="menuitem" class="is-danger" data-scene-delete="${id}">Delete</button>
+            </div>
+          </div>
+        </header>
+        <ul class="scene-facts">${sceneFacts(scene).map(renderFact).join("")}</ul>
+        <footer class="scene-card-foot">
+          <button type="button" class="start-button" data-apply="${id}">Start</button>
+          <p class="scene-result" data-scene-result role="status"></p>
+        </footer>
+      </article>`;
+  }).join("") || `<p class="scenes-empty">No scenes yet. Choose New scene to make your first one.</p>`;
+}
+
+async function loadSceneContext() {
+  const [speakers, hue] = await Promise.allSettled([api("/speakers"), loadHueScenes()]);
+  if (speakers.status === "fulfilled") sceneSpeakers = speakers.value;
+  if (hue.status === "fulfilled") sceneHue = hue.value;
+}
+
+async function loadHueScenes() {
+  const status = await api("/hue/status");
+  return {paired: Boolean(status.paired), scenes: status.paired ? (await api("/hue/resources")).scenes : []};
+}
 
 async function loadScenes() {
   try {
     savedScenes = await api("/scenes");
-    document.querySelector("#scenes").innerHTML = savedScenes.map(scene => `
-      <article class="card list-row">
-        <strong class="row-name">${escapeMarkup(scene.name)}</strong>
-        <div class="row-actions">
-          <button type="button" class="outline-button" data-apply="${escapeMarkup(scene.id)}">Apply</button>
-          <button type="button" class="text-button" data-scene-favorite="${escapeMarkup(scene.id)}" aria-pressed="${scene.favorite ? "true" : "false"}">${scene.favorite ? "Remove favorite" : "Favorite"}</button>
-          <button type="button" class="text-button" data-scene-edit="${escapeMarkup(scene.id)}">Edit</button>
-          <button type="button" class="text-button is-danger" data-scene-delete="${escapeMarkup(scene.id)}">Delete</button>
-        </div>
-      </article>`).join("") || "<p>No scenes configured yet.</p>";
-    return true;
+    renderScenes();
   } catch (error) {
-    scenesStatus.textContent = `Could not load scenes: ${error.message}`;
+    scenesStatus.textContent = `Could not load scenes: ${plainError(error)}`;
     return false;
   }
+  loadSceneContext().then(renderScenes);
+  return true;
 }
 
-async function refreshSceneSpeakers() {
-  sceneSpeakers = await api("/speakers");
-}
+// ---- Editor sheet ----
 
-function speakerOptions(selected = "") {
-  const speakers = [...sceneSpeakers];
-  if (selected && !speakers.some(speaker => speaker.speaker_id === selected)) {
-    speakers.push({speaker_id: selected, name: `${selected} (not configured)`});
-  }
-  return `<option value="">Select a speaker</option>` + speakers.map(speaker => `
-    <option value="${escapeMarkup(speaker.speaker_id)}" ${speaker.speaker_id === selected ? "selected" : ""}>
-      ${escapeMarkup(speaker.name || speaker.speaker_id)}${speaker.online === false ? " (offline)" : ""}
-    </option>`).join("");
-}
-
-function addSceneAction(action = {}) {
-  const row = document.createElement("fieldset");
-  row.className = "scene-action";
-  row.originalAction = action;
-  row.innerHTML = `
-    <legend>Speaker action</legend>
-    <label>Speaker <select name="speaker_id" required>${speakerOptions(action.speaker_id)}</select></label>
-    <label>Volume (0–100) <input name="volume" type="number" min="0" max="100" step="1" value="${escapeMarkup(action.volume ?? "")}"></label>
-    <label>Source ID <input name="source" value="${escapeMarkup(action.source ?? "")}" placeholder="Leave unchanged"></label>
-    ${action.sound || action.grouping || action.fade_seconds ? "<p>Other existing settings are preserved when saving.</p>" : ""}
-    <button type="button" class="text-button is-danger" data-scene-remove-action>Remove speaker</button>`;
-  sceneActions.append(row);
-}
-
-async function loadSceneHueOptions(selectedId) {
-  const generation = ++sceneHueGeneration;
-  const select = sceneEditor.elements.hue_scene_id;
+function renderSceneHueChips() {
+  const container = document.querySelector("#scene-hue-chips");
   const status = document.querySelector("#scene-hue-status");
-  const render = scenes => {
-    const missing = selectedId && !scenes.some(scene => scene.id === selectedId);
-    select.innerHTML = `<option value="">Leave lights unchanged</option>` +
-      (missing ? `<option value="${escapeMarkup(selectedId)}">Saved Hue scene unavailable (${escapeMarkup(selectedId)})</option>` : "") +
-      scenes.map(scene => `<option value="${escapeMarkup(scene.id)}">${escapeMarkup(scene.group_name ? `${scene.name} (${scene.group_name})` : scene.name)}</option>`).join("");
-    select.value = selectedId || "";
-    return missing;
-  };
-  render([]);
-  select.disabled = true;
-  status.textContent = "Loading Hue scenes...";
+  const scenes = [...sceneHue.scenes];
+  if (editor.hueSceneId && !scenes.some(scene => scene.id === editor.hueSceneId)) {
+    scenes.push({id: editor.hueSceneId, name: "Saved Hue scene (not found)", group_name: "Not found"});
+  }
+  const rooms = new Map();
+  for (const scene of scenes) {
+    const room = scene.group_name || "Other";
+    rooms.set(room, [...(rooms.get(room) || []), scene]);
+  }
+  container.innerHTML = [...rooms].map(([room, items]) => `
+    <div class="chip-group">
+      <p class="chip-room"><span class="fact-dot" style="background:${sceneDotColor(room)}"></span>${escapeMarkup(room)}</p>
+      <div class="chips">${items.map(scene => `
+        <button type="button" class="chip" data-hue-chip="${escapeMarkup(scene.id)}"
+          aria-pressed="${scene.id === editor.hueSceneId ? "true" : "false"}">${escapeMarkup(scene.name)}</button>`).join("")}
+      </div>
+    </div>`).join("");
+  status.textContent = !sceneHue.paired
+    ? "Connect a Hue bridge on the Lights page to choose a scene."
+    : scenes.length ? "None selected keeps the lights as they are." : "No Hue scenes found. Create one in the Hue app.";
+}
+
+async function loadSceneHueChips() {
+  const generation = ++sceneHueGeneration;
+  document.querySelector("#scene-hue-status").textContent = "Loading Hue scenes...";
   try {
-    const hue = await api("/hue/status");
-    const scenes = hue.paired ? (await api("/hue/resources")).scenes : [];
+    const hue = await loadHueScenes();
     if (generation !== sceneHueGeneration) return;
-    const missing = render(scenes);
-    status.textContent = !hue.paired
-      ? "Connect a Hue bridge on the Lights page to choose a scene."
-      : missing ? "The saved Hue scene was not found; it will be preserved unless you change it."
-      : scenes.length ? "" : "No Hue scenes found. Create one in the Hue app.";
+    sceneHue = hue;
   } catch (error) {
     if (generation !== sceneHueGeneration) return;
-    status.textContent = `Could not load Hue scenes: ${error.message}. Any saved selection is preserved.`;
-  } finally {
-    if (generation === sceneHueGeneration) select.disabled = false;
-  }
-}
-
-function selectedSceneMusic() {
-  const select = sceneEditor.elements.music_collection_id;
-  const option = select.selectedOptions[0];
-  return select.value ? {id: select.value, title: option.dataset.title} : null;
-}
-
-function renderSceneMusicOptions(selected) {
-  const select = sceneEditor.elements.music_collection_id;
-  const missing = selected && !sceneMusicItems.some(item => item.id === selected.id);
-  select.innerHTML = `<option value="">Choose music</option>` +
-    (missing ? `<option value="${escapeMarkup(selected.id)}" data-title="${escapeMarkup(selected.title)}">${escapeMarkup(selected.title)} (saved selection)</option>` : "") +
-    sceneMusicItems.map(item => `<option value="${escapeMarkup(item.id)}" data-title="${escapeMarkup(item.title)}">${escapeMarkup(item.title)}${item.artist ? ` — ${escapeMarkup(item.artist)}` : ""}</option>`).join("");
-  select.value = selected?.id || "";
-}
-
-async function loadSceneMusic({search = false, more = false, selected = selectedSceneMusic()} = {}) {
-  const kind = sceneEditor.elements.music_kind.value;
-  if (!kind) return;
-  const query = sceneEditor.elements.music_query.value.trim();
-  const status = document.querySelector("#scene-music-status");
-  if (search && !query) {
-    status.textContent = "Enter an album or playlist name to search.";
+    renderSceneHueChips();
+    document.querySelector("#scene-hue-status").textContent =
+      `Could not load Hue scenes: ${plainError(error)}. Any saved choice is kept.`;
     return;
   }
-  const generation = ++sceneMusicGeneration;
-  const select = sceneEditor.elements.music_collection_id;
-  const moreButton = document.querySelector("#scene-music-more");
-  if (!more) {
-    sceneMusicItems = [];
-    sceneMusicCursor = null;
-    renderSceneMusicOptions(selected);
-  }
-  select.disabled = true;
-  moreButton.hidden = true;
-  status.textContent = search ? "Searching Tidal..." : "Loading saved music...";
-  try {
-    const path = search
-      ? `/tidal/search?${new URLSearchParams({q: query, kind})}`
-      : `/tidal/library/${encodeURIComponent(kind)}${more ? `?cursor=${encodeURIComponent(sceneMusicCursor)}` : ""}`;
-    const result = await api(path);
-    if (generation !== sceneMusicGeneration) return;
-    const items = search ? result[kind] : result.items;
-    sceneMusicItems = more ? [...sceneMusicItems, ...items] : items;
-    sceneMusicCursor = search ? null : result.next_cursor;
-    renderSceneMusicOptions(selected);
-    moreButton.hidden = !sceneMusicCursor;
-    status.textContent = sceneMusicItems.length ? "" : "No matching music found.";
-  } catch (error) {
-    if (generation !== sceneMusicGeneration) return;
-    moreButton.hidden = !sceneMusicCursor;
-    status.textContent = `Could not load music: ${error.message}. Any saved selection is preserved.`;
-  } finally {
-    if (generation === sceneMusicGeneration) select.disabled = false;
-  }
+  renderSceneHueChips();
 }
 
-function setSceneMusicKind(music = null, speakerId = music?.speaker_id || "") {
-  const kind = sceneEditor.elements.music_kind.value;
-  document.querySelector("#scene-music-options").hidden = !kind;
-  sceneMusicGeneration += 1;
-  sceneMusicItems = [];
-  sceneMusicCursor = null;
-  sceneEditor.elements.music_speaker_id.innerHTML = speakerOptions(speakerId);
-  sceneEditor.elements.music_query.value = "";
-  const selected = music ? {id: music.collection_id, title: music.title} : null;
-  renderSceneMusicOptions(selected);
-  if (kind) loadSceneMusic({selected});
+function renderSceneMusicChoice() {
+  const container = document.querySelector("#scene-music-choice");
+  const music = editor.music;
+  if (!music) {
+    container.innerHTML = `
+      <div class="music-choice is-empty">
+        <p>Keeps whatever is playing now.</p>
+        <button type="button" class="outline-button" data-music-open>Choose music</button>
+      </div>`;
+    return;
+  }
+  const art = music.artwork_url
+    ? `<img src="${escapeMarkup(music.artwork_url)}" alt="">`
+    : `<span class="art-placeholder" aria-hidden="true"></span>`;
+  container.innerHTML = `
+    <div class="music-choice">
+      <div class="music-art">${art}</div>
+      <div class="music-text">
+        <strong>${escapeMarkup(music.title)}</strong>
+        <span>${music.kind === "playlists" ? "Playlist" : "Album"}${music.artist ? ` · ${escapeMarkup(music.artist)}` : ""}</span>
+      </div>
+      <button type="button" class="outline-button" data-music-open>Change</button>
+      <button type="button" class="text-button" data-music-remove>Remove</button>
+    </div>`;
+}
+
+function speakerRowMarkup(row) {
+  const id = escapeMarkup(row.speaker_id);
+  return `
+    <div class="speaker-row" data-speaker-row="${id}">
+      <label class="switch-row">
+        <input type="checkbox" class="switch" data-speaker-include ${row.included ? "checked" : ""}>
+        <span>${escapeMarkup(row.name)}</span>
+      </label>
+      <div class="slider-row">
+        <input type="range" min="0" max="100" step="1" data-speaker-volume
+          aria-label="Volume for ${escapeMarkup(row.name)}"
+          value="${row.volume ?? 30}" ${row.included ? "" : "disabled"}>
+        <output>${row.volume == null ? "As is" : `${row.volume}%`}</output>
+      </div>
+    </div>`;
+}
+
+function renderSceneSpeakerRows() {
+  document.querySelector("#scene-speaker-rows").innerHTML = editor.rows.length
+    ? editor.rows.map(speakerRowMarkup).join("")
+    : `<p class="sheet-hint">No speakers found. Add one on the Settings page.</p>`;
+  const online = sceneSpeakers.filter(speaker => speaker.online !== false);
+  const row = document.querySelector("#scene-capture-row");
+  const select = document.querySelector("#scene-capture-speaker");
+  row.hidden = Boolean(editor.scene) || !online.length;
+  select.hidden = online.length < 2;
+  select.innerHTML = online.map(speaker =>
+    `<option value="${escapeMarkup(speaker.speaker_id)}">${escapeMarkup(speaker.name || speaker.speaker_id)}</option>`).join("");
+}
+
+function sceneEditorRows(scene) {
+  const rows = sceneSpeakers.map(speaker => {
+    const action = scene?.actions.find(item => item.speaker_id === speaker.speaker_id);
+    return {speaker_id: speaker.speaker_id, name: speaker.name || speaker.speaker_id,
+      included: Boolean(action), volume: action?.volume ?? null, original: action || {}};
+  });
+  for (const action of scene?.actions || []) {
+    if (!rows.some(row => row.speaker_id === action.speaker_id)) {
+      rows.push({speaker_id: action.speaker_id, name: `${action.speaker_id} (not configured)`,
+        included: true, volume: action.volume ?? null, original: action});
+    }
+  }
+  return rows;
+}
+
+function showSceneEditorView(view) {
+  document.querySelector("#scene-editor-main").hidden = view !== "main";
+  document.querySelector("#scene-editor-music").hidden = view !== "music";
 }
 
 async function openSceneEditor(scene = null) {
   try {
-    await refreshSceneSpeakers();
-    editingScene = scene;
-    sceneCapture.hidden = true;
-    sceneEditor.hidden = false;
-    sceneEditor.elements.name.value = scene?.name || "";
-    document.querySelector("#scene-editor-title").textContent = scene ? "Edit scene" : "New scene";
-    sceneActions.replaceChildren();
-    if (scene) scene.actions.forEach(addSceneAction);
-    else if (sceneSpeakers.length) addSceneAction();
-    loadSceneHueOptions(scene?.hue_scene_id || "");
-    sceneEditor.elements.music_kind.value = scene?.music?.kind || "";
-    setSceneMusicKind(scene?.music || null);
-    sceneEditor.elements.name.focus();
+    sceneSpeakers = await api("/speakers");
   } catch (error) {
-    scenesStatus.textContent = `Could not load speakers: ${error.message}`;
+    scenesStatus.textContent = `Could not load speakers: ${plainError(error)}`;
+    return;
+  }
+  editor = {
+    scene, hueSceneId: scene?.hue_scene_id || "", rows: sceneEditorRows(scene),
+    music: scene?.music ? {...scene.music} : null
+  };
+  document.querySelector("#scene-editor-title").textContent = scene ? "Edit scene" : "New scene";
+  sceneEditorStatus.textContent = "";
+  sceneEditor.elements.name.value = scene?.name || "";
+  showSceneEditorView("main");
+  renderSceneHueChips();
+  renderSceneMusicChoice();
+  renderSceneSpeakerRows();
+  if (!sceneSheet.open) sceneSheet.showModal();
+  sceneSheet.scrollTop = 0;
+  loadSceneHueChips();
+  if (editor.music) findSceneMusicArtwork();
+}
+
+function closeSceneEditor() {
+  sceneHueGeneration += 1;
+  sceneMusicGeneration += 1;
+  if (sceneSheet.open) sceneSheet.close();
+}
+
+// Saved scenes keep only the music id and title, so look the artwork up in the saved library.
+async function findSceneMusicArtwork() {
+  const music = editor.music;
+  try {
+    const result = await api(`/tidal/library/${encodeURIComponent(music.kind)}`);
+    const match = result.items.find(item => item.id === music.collection_id);
+    if (match && editor?.music === music) {
+      music.artwork_url = match.artwork_url;
+      music.artist = match.artist;
+      renderSceneMusicChoice();
+    }
+  } catch { /* the saved choice still shows without artwork */ }
+}
+
+// ---- Music picker ----
+
+function renderSceneMusicResults() {
+  document.querySelector("#scene-music-results").innerHTML = sceneMusicItems.map(item => `
+    <button type="button" class="music-item" data-music-pick="${escapeMarkup(item.id)}">
+      <span class="music-art">${item.artwork_url
+        ? `<img src="${escapeMarkup(item.artwork_url)}" alt="" loading="lazy">`
+        : `<span class="art-placeholder" aria-hidden="true"></span>`}</span>
+      <span class="music-text"><strong>${escapeMarkup(item.title)}</strong>
+        <span>${escapeMarkup(item.artist || (sceneMusicKind === "playlists" ? "Playlist" : "Album"))}</span></span>
+    </button>`).join("");
+  document.querySelector("#scene-music-more").hidden = !sceneMusicCursor;
+}
+
+async function loadSceneMusic({more = false} = {}) {
+  const kind = sceneMusicKind;
+  const query = document.querySelector("#scene-music-query").value.trim();
+  const status = document.querySelector("#scene-music-status");
+  const generation = ++sceneMusicGeneration;
+  if (!more) {
+    sceneMusicItems = [];
+    sceneMusicCursor = null;
+    renderSceneMusicResults();
+  }
+  status.textContent = query ? "Searching Tidal..." : "Loading saved music...";
+  try {
+    const path = query
+      ? `/tidal/search?${new URLSearchParams({q: query, kind})}`
+      : `/tidal/library/${encodeURIComponent(kind)}${more ? `?cursor=${encodeURIComponent(sceneMusicCursor)}` : ""}`;
+    const result = await api(path);
+    if (generation !== sceneMusicGeneration) return;
+    const items = query ? result[kind] : result.items;
+    sceneMusicItems = more ? [...sceneMusicItems, ...items] : items;
+    sceneMusicCursor = query ? null : result.next_cursor;
+    renderSceneMusicResults();
+    status.textContent = sceneMusicItems.length ? "" : query ? "No matching music found." : "No saved music found. Search to find some.";
+  } catch (error) {
+    if (generation !== sceneMusicGeneration) return;
+    status.textContent = `Could not load music: ${plainError(error)}`;
   }
 }
 
+function openSceneMusicPicker() {
+  showSceneEditorView("music");
+  document.querySelector("#scene-music-query").value = "";
+  setSceneMusicKind(editor.music?.kind || "albums");
+}
+
+function setSceneMusicKind(kind) {
+  sceneMusicKind = kind;
+  for (const button of document.querySelectorAll("[data-music-kind]")) {
+    button.setAttribute("aria-pressed", button.dataset.musicKind === kind ? "true" : "false");
+  }
+  loadSceneMusic();
+}
+
+function pickSceneMusic(id) {
+  const item = sceneMusicItems.find(candidate => candidate.id === id);
+  if (!item) return;
+  editor.music = {
+    kind: sceneMusicKind, speaker_id: editor.music?.speaker_id || "",
+    collection_id: item.id, title: item.title, artist: item.artist, artwork_url: item.artwork_url
+  };
+  sceneMusicGeneration += 1;
+  renderSceneMusicChoice();
+  showSceneEditorView("main");
+}
+
+// ---- Editor events ----
+
 document.querySelector("#scene-new").addEventListener("click", () => openSceneEditor());
-document.querySelector("#scene-editor-cancel").addEventListener("click", () => {
+document.querySelector("#scene-editor-cancel").addEventListener("click", closeSceneEditor);
+sceneSheet.addEventListener("close", () => {
   sceneHueGeneration += 1;
   sceneMusicGeneration += 1;
-  sceneEditor.hidden = true;
 });
-document.querySelector("#scene-add-action").addEventListener("click", () => addSceneAction());
-sceneEditor.elements.music_kind.addEventListener("change", () => {
-  setSceneMusicKind(null, sceneEditor.elements.music_speaker_id.value);
+
+document.querySelector("#scene-hue-chips").addEventListener("click", event => {
+  const chip = event.target.closest("[data-hue-chip]");
+  if (!chip) return;
+  editor.hueSceneId = editor.hueSceneId === chip.dataset.hueChip ? "" : chip.dataset.hueChip;
+  renderSceneHueChips();
 });
-document.querySelector("#scene-music-search").addEventListener("click", () => loadSceneMusic({search: true}));
-document.querySelector("#scene-music-library").addEventListener("click", () => loadSceneMusic());
+
+document.querySelector("#scene-music-choice").addEventListener("click", event => {
+  if (event.target.closest("[data-music-open]")) openSceneMusicPicker();
+  if (event.target.closest("[data-music-remove]")) {
+    editor.music = null;
+    renderSceneMusicChoice();
+  }
+});
+document.querySelector("#scene-music-back").addEventListener("click", () => {
+  sceneMusicGeneration += 1;
+  showSceneEditorView("main");
+});
+document.querySelector("#scene-editor-music").addEventListener("click", event => {
+  const kind = event.target.closest("[data-music-kind]");
+  if (kind) setSceneMusicKind(kind.dataset.musicKind);
+  const pick = event.target.closest("[data-music-pick]");
+  if (pick) pickSceneMusic(pick.dataset.musicPick);
+});
 document.querySelector("#scene-music-more").addEventListener("click", () => loadSceneMusic({more: true}));
-sceneEditor.elements.music_query.addEventListener("keydown", event => {
+document.querySelector("#scene-music-query").addEventListener("keydown", event => {
   if (event.key === "Enter") {
     event.preventDefault();
-    loadSceneMusic({search: true});
+    loadSceneMusic();
   }
 });
-sceneActions.addEventListener("click", event => {
-  const button = event.target.closest("[data-scene-remove-action]");
-  if (button) button.closest("fieldset").remove();
+document.querySelector("#scene-music-query").addEventListener("search", () => {
+  if (!document.querySelector("#scene-music-query").value) loadSceneMusic();
 });
 
-document.querySelector("#scene-capture-toggle").addEventListener("click", async () => {
-  try {
-    await refreshSceneSpeakers();
-    sceneEditor.hidden = true;
-    sceneCapture.hidden = false;
-    sceneCapture.reset();
-    sceneCapture.elements.speaker_id.innerHTML = speakerOptions();
-    sceneCapture.elements.name.focus();
-  } catch (error) {
-    scenesStatus.textContent = `Could not load speakers: ${error.message}`;
+document.querySelector("#scene-speaker-rows").addEventListener("input", event => {
+  const rowElement = event.target.closest("[data-speaker-row]");
+  if (!rowElement) return;
+  const row = editor.rows.find(item => item.speaker_id === rowElement.dataset.speakerRow);
+  const slider = rowElement.querySelector("[data-speaker-volume]");
+  if (event.target.matches("[data-speaker-include]")) {
+    row.included = event.target.checked;
+    slider.disabled = !row.included;
+  } else if (event.target === slider) {
+    row.volume = Number(slider.value);
+    rowElement.querySelector("output").textContent = `${row.volume}%`;
   }
 });
-document.querySelector("#scene-capture-cancel").addEventListener("click", () => {
-  sceneCapture.hidden = true;
-});
 
-sceneCapture.addEventListener("submit", async event => {
-  event.preventDefault();
-  const token = requireHubToken(scenesStatus);
+document.querySelector("#scene-capture").addEventListener("click", async event => {
+  const token = requireHubToken(sceneEditorStatus);
   if (!token) return;
-  const name = sceneCapture.elements.name.value.trim();
+  const name = sceneEditor.elements.name.value.trim();
   if (!name) {
-    scenesStatus.textContent = "Enter a scene name.";
+    sceneEditorStatus.textContent = "Enter a name first, then start from what is playing.";
     return;
   }
-  const button = sceneCapture.querySelector('[type="submit"]');
+  const select = document.querySelector("#scene-capture-speaker");
+  const speakerId = select.value;
+  const button = event.currentTarget;
   button.disabled = true;
   try {
-    const params = new URLSearchParams({name, speaker_id: sceneCapture.elements.speaker_id.value});
-    await api(`/scenes/capture?${params}`, {method: "POST", headers: {"X-BEO-TOKEN": token}});
-    sceneCapture.hidden = true;
-    if (await loadScenes()) scenesStatus.textContent = "Speaker settings captured.";
+    const params = new URLSearchParams({name, speaker_id: speakerId});
+    const scene = await api(`/scenes/capture?${params}`, {method: "POST", headers: {"X-BEO-TOKEN": token}});
+    editor.scene = scene;
+    const action = scene.actions[0];
+    const row = editor.rows.find(item => item.speaker_id === action.speaker_id);
+    if (row) Object.assign(row, {included: true, volume: action.volume ?? null, original: action});
+    document.querySelector("#scene-editor-title").textContent = "Edit scene";
+    renderSceneSpeakerRows();
+    sceneEditorStatus.textContent = `Took ${sceneSpeakerName(speakerId)}'s volume and source. The scene is saved; keep editing or press Save.`;
+    loadScenes();
   } catch (error) {
-    scenesStatus.textContent = `Could not capture scene: ${error.message}`;
+    sceneEditorStatus.textContent = `Could not start from what is playing: ${plainError(error)}`;
   } finally {
     button.disabled = false;
   }
@@ -244,57 +486,54 @@ sceneCapture.addEventListener("submit", async event => {
 
 sceneEditor.addEventListener("submit", async event => {
   event.preventDefault();
-  const token = requireHubToken(scenesStatus);
+  const token = requireHubToken(sceneEditorStatus);
   if (!token) return;
-  const name = sceneEditor.elements.name.value.trim();
-  const id = editingScene?.id || name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  if (!name || !id) {
-    scenesStatus.textContent = "Enter a scene name containing a letter or number.";
+  const built = buildScenePayload(editor, sceneEditor.elements.name.value);
+  if (built.error) {
+    sceneEditorStatus.textContent = built.error;
     return;
   }
-  const rows = [...sceneActions.querySelectorAll("fieldset")];
-  const hueSceneId = sceneEditor.elements.hue_scene_id.value || null;
-  const musicKind = sceneEditor.elements.music_kind.value;
-  const musicSelection = selectedSceneMusic();
-  const musicSpeaker = sceneEditor.elements.music_speaker_id.value;
-  if (musicKind && (!musicSelection || !musicSpeaker)) {
-    scenesStatus.textContent = "Choose a speaker and an album or playlist for the music action.";
-    return;
-  }
-  if (!rows.length && !hueSceneId && !musicKind) {
-    scenesStatus.textContent = "Add a speaker action, choose a Hue scene, or choose music.";
-    return;
-  }
-  const music = musicKind ? {
-    kind: musicKind, speaker_id: musicSpeaker,
-    collection_id: musicSelection.id, title: musicSelection.title
-  } : null;
-  const actions = rows.map(row => ({
-    ...row.originalAction,
-    speaker_id: row.querySelector('[name="speaker_id"]').value,
-    volume: row.querySelector('[name="volume"]').value === "" ? null : Number(row.querySelector('[name="volume"]').value),
-    source: row.querySelector('[name="source"]').value.trim() || null
-  }));
-  const now = new Date().toISOString();
-  const scene = {...editingScene, id, name, created_at: editingScene?.created_at || now, updated_at: now, actions, hue_scene_id: hueSceneId, music};
   const button = sceneEditor.querySelector('[type="submit"]');
   button.disabled = true;
   try {
-    await api(editingScene ? `/scenes/${encodeURIComponent(id)}` : "/scenes", {
-      method: editingScene ? "PUT" : "POST",
+    await api(editor.scene ? `/scenes/${encodeURIComponent(built.id)}` : "/scenes", {
+      method: editor.scene ? "PUT" : "POST",
       headers: {"Content-Type": "application/json", "X-BEO-TOKEN": token},
-      body: JSON.stringify(scene)
+      body: JSON.stringify(built.scene)
     });
-    sceneEditor.hidden = true;
-    if (await loadScenes()) scenesStatus.textContent = "Scene saved.";
+    closeSceneEditor();
+    scenesStatus.textContent = "";
+    await loadScenes();
   } catch (error) {
-    scenesStatus.textContent = `Could not save scene: ${error.message}`;
+    sceneEditorStatus.textContent = `Could not save scene: ${plainError(error)}`;
   } finally {
     button.disabled = false;
   }
 });
 
-document.querySelector("#scenes").addEventListener("click", async event => {
+// ---- Card events ----
+
+function closeSceneMenus() {
+  for (const menu of sceneGrid.querySelectorAll(".scene-menu")) menu.hidden = true;
+  for (const button of sceneGrid.querySelectorAll("[data-scene-menu]")) button.setAttribute("aria-expanded", "false");
+}
+document.addEventListener("click", event => {
+  if (!event.target.closest(".scene-menu-wrap")) closeSceneMenus();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") closeSceneMenus();
+});
+
+sceneGrid.addEventListener("click", async event => {
+  const menuButton = event.target.closest("[data-scene-menu]");
+  if (menuButton) {
+    const menu = menuButton.nextElementSibling;
+    const open = menu.hidden;
+    closeSceneMenus();
+    menu.hidden = !open;
+    menuButton.setAttribute("aria-expanded", open ? "true" : "false");
+    return;
+  }
   const favorite = event.target.closest("[data-scene-favorite]");
   if (favorite) {
     const token = requireHubToken(scenesStatus);
@@ -306,34 +545,34 @@ document.querySelector("#scenes").addEventListener("click", async event => {
         headers: {"Content-Type": "application/json", "X-BEO-TOKEN": token},
         body: JSON.stringify({favorite: favorite.getAttribute("aria-pressed") !== "true"})
       });
-      if (await loadScenes()) scenesStatus.textContent = "Scene favorites updated.";
+      scenesStatus.textContent = "";
+      await loadScenes();
     } catch (error) {
-      scenesStatus.textContent = `Could not update favorite: ${error.message}`;
+      scenesStatus.textContent = `Could not update favorite: ${plainError(error)}`;
       favorite.disabled = false;
     }
     return;
   }
   const edit = event.target.closest("[data-scene-edit]");
   if (edit) {
+    closeSceneMenus();
     const scene = savedScenes.find(item => item.id === edit.dataset.sceneEdit);
     if (scene) await openSceneEditor(scene);
     return;
   }
   const remove = event.target.closest("[data-scene-delete]");
   if (!remove) return;
+  closeSceneMenus();
   const token = requireHubToken(scenesStatus);
   if (!token) return;
   const scene = savedScenes.find(item => item.id === remove.dataset.sceneDelete);
   if (!scene || !window.confirm(`Delete "${scene.name}"?`)) return;
-  remove.disabled = true;
   try {
     await api(`/scenes/${encodeURIComponent(scene.id)}`, {method: "DELETE", headers: {"X-BEO-TOKEN": token}});
-    if (editingScene?.id === scene.id) sceneEditor.hidden = true;
-    if (await loadScenes()) scenesStatus.textContent = "Scene deleted.";
+    scenesStatus.textContent = "";
+    await loadScenes();
   } catch (error) {
-    scenesStatus.textContent = `Could not delete scene: ${error.message}`;
-  } finally {
-    remove.disabled = false;
+    scenesStatus.textContent = `Could not delete scene: ${plainError(error)}`;
   }
 });
 

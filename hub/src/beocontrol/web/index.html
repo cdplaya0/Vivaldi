@@ -394,61 +394,61 @@
     <section id="scenes-page" class="app-page" data-page="scenes" hidden>
       <div class="system-page-content">
         <section id="scenes-section" aria-labelledby="scenes-title">
-          <div class="section-heading">
+          <div class="page-title-row">
             <h1 id="scenes-title">Scenes</h1>
+            <button type="button" class="primary-button" id="scene-new">New scene</button>
           </div>
           <p id="scenes-status" class="page-status" role="status"></p>
-          <div class="scene-toolbar">
-            <button type="button" class="primary-button" id="scene-new">New scene</button>
-            <button type="button" class="outline-button" id="scene-capture-toggle">Capture speaker</button>
-          </div>
-          <form id="scene-capture" class="scene-form" hidden>
-            <h2>Capture current settings</h2>
-            <p>Save the current volume and source from one online speaker as a new scene.</p>
-            <label>Scene name <input name="name" maxlength="100" required></label>
-            <label>Speaker <select name="speaker_id" required></select></label>
-            <div class="scene-toolbar">
-              <button type="submit" class="primary-button">Capture</button>
-              <button type="button" class="text-button" id="scene-capture-cancel">Cancel</button>
-            </div>
-          </form>
-          <form id="scene-editor" class="scene-form" hidden>
-            <h2 id="scene-editor-title">New scene</h2>
-            <label>Scene name <input name="name" maxlength="100" required></label>
-            <p>Leave volume or source blank to leave that setting unchanged.</p>
-            <div id="scene-actions"></div>
-            <label>Hue scene
-              <select name="hue_scene_id"><option value="">Leave lights unchanged</option></select>
-            </label>
-            <p id="scene-hue-status" role="status"></p>
-            <label>Music
-              <select name="music_kind">
-                <option value="">Leave music unchanged</option>
-                <option value="albums">Play an album</option>
-                <option value="playlists">Play a playlist</option>
-              </select>
-            </label>
-            <div id="scene-music-options" hidden>
-              <label>Play on <select name="music_speaker_id"></select></label>
-              <label>Find music <input name="music_query" type="search" maxlength="200" placeholder="Search Tidal"></label>
-              <div class="scene-toolbar">
-                <button type="button" class="outline-button" id="scene-music-search">Search</button>
-                <button type="button" class="outline-button" id="scene-music-library">Saved library</button>
-              </div>
-              <label>Album or playlist <select name="music_collection_id"><option value="">Choose music</option></select></label>
-              <button type="button" class="outline-button" id="scene-music-more" hidden>Load more</button>
-              <p id="scene-music-status" role="status"></p>
-              <p>Applying this scene replaces the selected speaker's queue.</p>
-            </div>
-            <div class="scene-toolbar">
-              <button type="button" class="outline-button" id="scene-add-action">Add speaker</button>
-              <button type="submit" class="primary-button">Save scene</button>
-              <button type="button" class="text-button" id="scene-editor-cancel">Cancel</button>
-            </div>
-          </form>
-          <div id="scenes" class="scene-list"></div>
+          <div id="scenes" class="scene-grid"></div>
         </section>
       </div>
+      <dialog id="scene-sheet" class="sheet" aria-labelledby="scene-editor-title">
+        <form id="scene-editor" class="sheet-form" novalidate>
+          <header class="sheet-bar">
+            <button type="button" class="text-button" id="scene-editor-cancel">Cancel</button>
+            <h2 id="scene-editor-title">New scene</h2>
+            <button type="submit" class="primary-button">Save</button>
+          </header>
+          <p id="scene-editor-status" class="sheet-status" role="status"></p>
+          <div id="scene-editor-main" class="sheet-body">
+            <label class="sheet-field">Name
+              <input name="name" maxlength="100" autocomplete="off" required>
+            </label>
+            <section class="sheet-section" aria-labelledby="scene-lights-title">
+              <h3 id="scene-lights-title">Lights</h3>
+              <p id="scene-hue-status" class="sheet-hint" role="status"></p>
+              <div id="scene-hue-chips"></div>
+            </section>
+            <section class="sheet-section" aria-labelledby="scene-music-title">
+              <h3 id="scene-music-title">Music</h3>
+              <div id="scene-music-choice"></div>
+            </section>
+            <section class="sheet-section" aria-labelledby="scene-speakers-title">
+              <h3 id="scene-speakers-title">Speakers</h3>
+              <div id="scene-speaker-rows"></div>
+              <div id="scene-capture-row" class="capture-row" hidden>
+                <button type="button" class="outline-button" id="scene-capture">Start from what is playing now</button>
+                <select id="scene-capture-speaker" aria-label="Speaker to read from" hidden></select>
+              </div>
+            </section>
+          </div>
+          <div id="scene-editor-music" class="sheet-body" hidden>
+            <div class="picker-bar">
+              <button type="button" class="text-button" id="scene-music-back">Back</button>
+              <div class="segmented" role="group" aria-label="Music type">
+                <button type="button" data-music-kind="albums" aria-pressed="true">Albums</button>
+                <button type="button" data-music-kind="playlists" aria-pressed="false">Playlists</button>
+              </div>
+            </div>
+            <label class="sheet-field">Search
+              <input id="scene-music-query" type="search" maxlength="200" placeholder="Search Tidal, or leave empty for saved music">
+            </label>
+            <p id="scene-music-status" class="sheet-hint" role="status"></p>
+            <div id="scene-music-results" class="music-results"></div>
+            <button type="button" class="outline-button" id="scene-music-more" hidden>Load more</button>
+          </div>
+        </form>
+      </dialog>
     </section>
     <section id="lights-page" class="app-page" data-page="lights" hidden>
       <div class="system-page-content">
@@ -530,8 +530,8 @@
     <span class="wordmark">Vivaldi</span>
     <span>Independent local audio control</span>
   </footer>
-  <script src="/static/app.js?v=restore-2"></script>
-  <script src="/static/scenes.js?v=6"></script>
+  <script src="/static/app.js?v=restore-3"></script>
+  <script src="/static/scenes.js?v=7"></script>
   <script src="/static/hue.js?v=7"></script>
   <script src="/static/tidal-core.js?v=2"></script>
   <script src="/static/tidal-playback.js?v=2"></script>

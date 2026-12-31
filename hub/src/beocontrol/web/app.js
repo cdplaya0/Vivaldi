@@ -234,19 +234,23 @@ document.addEventListener("click", async event => {
 
   const applyButton = event.target.closest("[data-apply]");
   if (applyButton) {
-    const token = requireHubToken(scenesStatus);
+    const result = applyButton.closest("[data-scene-card]").querySelector("[data-scene-result]");
+    const token = requireHubToken(result);
     if (!token) return;
     applyButton.disabled = true;
+    applyButton.textContent = "Starting...";
     try {
       const results = await api(`/scenes/${encodeURIComponent(applyButton.dataset.apply)}/apply`, {
         method: "POST",
         headers: {"X-BEO-TOKEN": token}
       });
-      scenesStatus.textContent = formatSceneResults(results);
+      const outcome = describeSceneOutcome(results);
+      showSceneResult(result, outcome.text, !outcome.ok);
     } catch (error) {
-      scenesStatus.textContent = `Could not apply scene: ${error.message}`;
+      showSceneResult(result, `Could not start: ${plainError(error)}`, true);
     } finally {
       applyButton.disabled = false;
+      applyButton.textContent = "Start";
     }
     return;
   }
