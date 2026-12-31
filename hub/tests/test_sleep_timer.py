@@ -142,6 +142,7 @@ async def test_timer_routes_require_token_validate_and_cancel() -> None:
         assert (await client.put(path, json={"minutes": 15})).status_code == 401
         headers = {"X-BEO-TOKEN": "secret"}
         assert (await client.put(path, json={"minutes": 0}, headers=headers)).status_code == 422
+        assert (await client.put(path, json={"minutes": 241}, headers=headers)).status_code == 422
         started = await client.put(path, json={"minutes": 15}, headers=headers)
         assert started.json()["status"] == "waiting"
         assert (await client.get(path)).json()["status"] == "waiting"
