@@ -16,7 +16,7 @@ function loadTidal({fetch = async () => ({ok: true, json: async () => ({})}), to
       classList: {add() {}, remove() {}, toggle() {}, contains: () => false},
       textContent: "", value: "", hidden: false, disabled: false,
       addEventListener() {}, setAttribute() {}, removeAttribute() {}, getAttribute: () => null,
-      closest: () => null, querySelectorAll: () => [],
+      closest: () => null, querySelectorAll: () => [], focus() {}, showModal() { this.open = true; },
       getBoundingClientRect: () => ({top: 0, left: 0, width: 0, height: 0}),
     };
     el.querySelector = () => makeElement();
@@ -32,7 +32,7 @@ function loadTidal({fetch = async () => ({ok: true, json: async () => ({})}), to
     document: {body: makeElement(), addEventListener() {}, querySelectorAll: () => [], querySelector: get},
     window: {addEventListener() {}, location: {hash: ""}, setInterval: () => 0, setTimeout: () => 0, clearTimeout() {}},
     fetch, console,
-    localStorage: {getItem: () => token, removeItem: key => removed.push(key)},
+    localStorage: {getItem: () => (removed.length ? null : token), removeItem: key => removed.push(key)},
   });
   runScripts(vm, context);
   return {run: code => vm.runInContext(code, context), get, removed};
@@ -63,11 +63,11 @@ test("tidalApi throws an error carrying the status and body of a failed response
   assert.equal(error.message, "bad gateway");
 });
 
-test("a 401 clears the saved hub token and tells the user to re-enter it", () => {
+test("a 401 forgets the saved access code and reopens the dialog with the rejection", () => {
   const page = loadTidal({fetch: fetchOnce});
   assert.equal(page.run("handleHubTokenError({status: 401})"), true);
   assert.deepEqual(page.removed, ["beocontrol-api-token"]);
-  assert.match(page.get("#hub-token-status").textContent, /Token rejected/);
+  assert.equal(page.get("#access-code-dialog").open, true);
   assert.equal(page.run("handleHubTokenError({status: 500})"), false);
 });
 

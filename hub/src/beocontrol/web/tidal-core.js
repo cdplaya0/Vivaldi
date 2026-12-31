@@ -11,9 +11,8 @@ const tidalApi = async (path, options = {}) => {
 
 const handleHubTokenError = error => {
   if (error.status === 401) {
-    localStorage.removeItem("beocontrol-api-token");
-    hubTokenInput.value = "";
-    hubTokenStatus.textContent = "Token rejected. Check BEO_API_TOKEN in hub/.env and save it again.";
+    forgetAccessCode();
+    requestAccessCode(REJECTED_CODE_MESSAGE);
     return true;
   }
   return false;
@@ -27,19 +26,12 @@ const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character =>
   "'": "&#39;"
 })[character]);
 
-const getHubToken = () => {
-  return localStorage.getItem("beocontrol-api-token");
-};
-
 const tidalStatus = document.querySelector("#tidal-status");
 const connectButton = document.querySelector("#tidal-connect");
 const focusModeToggle = document.querySelector("#focus-mode-toggle");
 const focusModeExit = document.querySelector("#focus-mode-exit");
 const player = document.querySelector("#tidal-player");
 const speakerSelect = document.querySelector("#tidal-speaker");
-const hubTokenForm = document.querySelector("#hub-token-form");
-const hubTokenInput = document.querySelector("#hub-token");
-const hubTokenStatus = document.querySelector("#hub-token-status");
 const searchForm = document.querySelector("#tidal-search-form");
 const resultsElement = document.querySelector("#tidal-results");
 const artworkElement = document.querySelector("#tidal-artwork");
@@ -83,7 +75,6 @@ const playlistDialog = document.querySelector("#playlist-dialog");
 const playlistSelect = document.querySelector("#playlist-select");
 const playlistDialogTrack = document.querySelector("#playlist-dialog-track");
 const playlistDialogStatus = document.querySelector("#playlist-dialog-status");
-const playlistTokenSettings = document.querySelector("#playlist-token-settings");
 const playlistAddButton = document.querySelector("#playlist-add-track");
 const playlistCreateButton = document.querySelector("#create-playlist");
 const newPlaylistName = document.querySelector("#new-playlist-name");

@@ -169,9 +169,6 @@
             <label for="playlist-select">YOUR PLAYLISTS</label>
             <select id="playlist-select"></select>
             <p id="playlist-dialog-status" role="status"></p>
-            <button id="playlist-token-settings" type="button" class="outline-button" hidden>
-              Update hub token
-            </button>
             <div class="playlist-dialog-actions">
               <button id="playlist-dialog-cancel" type="button" class="outline-button">Cancel</button>
               <button id="playlist-add-track" type="button" class="primary-button">Add track</button>
@@ -360,16 +357,13 @@
         </section>
         <section id="control-access-section" aria-labelledby="control-access-title">
           <div class="section-heading">
-            <h2 id="control-access-title">Control access</h2>
+            <h2 id="control-access-title">Access</h2>
           </div>
-          <form id="hub-token-form">
-            <label for="hub-token">Hub control token</label>
-            <div class="token-row">
-              <input id="hub-token" type="password" autocomplete="off" spellcheck="false">
-              <button class="token-save primary-button" type="submit">Save</button>
-            </div>
-            <p id="hub-token-status" role="status">Enter the control token to enable playback, volume and speaker changes.</p>
-          </form>
+          <div class="access-row">
+            <p id="access-code-state" role="status"></p>
+            <button id="access-code-open" type="button" class="outline-button">Enter access code</button>
+            <button id="access-code-forget" type="button" class="text-button" hidden>Forget</button>
+          </div>
         </section>
         <section id="display-sleep-section" aria-labelledby="display-sleep-title">
           <div class="section-heading">
@@ -530,6 +524,23 @@
     <span class="wordmark">Vivaldi</span>
     <span>Independent local audio control</span>
   </footer>
+<dialog id="access-code-dialog" aria-labelledby="access-code-title">
+    <form id="access-code-form">
+      <h2 id="access-code-title">Access code</h2>
+      <p>Enter the access code to make changes from this device.</p>
+      <div class="access-code-field">
+        <input id="access-code-input" type="password" autocomplete="off" spellcheck="false" aria-label="Access code">
+        <button id="access-code-info" type="button" class="access-code-info" aria-label="Where to find the access code" aria-expanded="false" aria-controls="access-code-help">i</button>
+      </div>
+      <p id="access-code-help" hidden>The access code was chosen when your hub was set up. Ask whoever set it up, or follow the setup guide that came with the hub.</p>
+      <p id="access-code-status" role="alert"></p>
+      <div class="access-code-actions">
+        <button id="access-code-cancel" type="button" class="text-button">Cancel</button>
+        <button id="access-code-save" type="submit" class="primary-button">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="/static/access-code.js?v=1"></script>
   <script src="/static/app.js?v=restore-3"></script>
   <script src="/static/scenes.js?v=7"></script>
   <script src="/static/hue.js?v=7"></script>

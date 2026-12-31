@@ -838,8 +838,7 @@ body[data-focus-mode="true"] .player-layout {
 }
 
 /* Buttons: one filled pill per view, outlined for secondary, text for tertiary. */
-.primary-button,
-.token-save {
+.primary-button {
   min-height: 44px;
   padding: 0 22px;
   border: 1px solid var(--ink);
@@ -852,8 +851,7 @@ body[data-focus-mode="true"] .player-layout {
   transition: background 160ms ease;
 }
 
-.primary-button:hover,
-.token-save:hover {
+.primary-button:hover {
   background: #393833;
 }
 
@@ -905,29 +903,94 @@ body[data-focus-mode="true"] .player-layout {
   padding: 22px;
 }
 
-#control-access-section #hub-token-form {
+.access-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
   max-width: 620px;
-  margin-top: 0;
-  padding: 22px;
+  padding: 16px 22px;
   border: 1px solid rgb(23 23 21 / 0.06);
   border-radius: 14px;
   background: var(--white);
   box-shadow: 0 16px 42px rgb(23 23 21 / 0.055);
 }
 
-#control-access-section #hub-token-form label {
-  display: block;
-  margin-bottom: 8px;
+.access-row p {
+  flex: 1 1 200px;
+  margin: 0;
+  font-size: 14px;
 }
 
-.token-row {
+#access-code-dialog {
+  width: min(400px, calc(100vw - 32px));
+  padding: 24px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--white);
+  color: var(--ink);
+  box-shadow: 0 24px 64px rgb(23 23 21 / 0.25);
+}
+
+#access-code-dialog::backdrop {
+  background: rgb(23 23 21 / 0.45);
+}
+
+#access-code-dialog h2 {
+  margin: 0 0 6px;
+  font-size: 20px;
+}
+
+#access-code-dialog p {
+  margin: 0 0 14px;
+  font-size: 14px;
+}
+
+.access-code-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
 }
 
-.token-row input {
+.access-code-field input {
+  min-width: 0;
   min-height: 44px;
+  padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
+  background: var(--paper);
+  font-size: 16px;
+}
+
+.access-code-info {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-soft);
+  font: italic 600 16px Georgia, serif;
+  cursor: pointer;
+}
+
+#access-code-help {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+#access-code-status {
+  min-height: 18px;
+  margin: 10px 0 0;
+  color: #9a4a3f;
+  font-size: 13px;
+}
+
+.access-code-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
 }
 
 .app-page select,

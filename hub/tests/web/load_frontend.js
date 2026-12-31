@@ -13,7 +13,7 @@ const assetPaths = (pattern) =>
 const scriptPaths = () => assetPaths(/<script src="\/static\/([^"?]+)/g);
 const stylesheetPaths = () => assetPaths(/<link rel="stylesheet" href="\/static\/([^"?]+)/g);
 
-function runScripts(vm, context, only = file => path.basename(file).startsWith("tidal")) {
+function runScripts(vm, context, only = file => path.basename(file).startsWith("tidal") || path.basename(file) === "access-code.js") {
   for (const file of scriptPaths().filter(only)) {
     vm.runInContext(fs.readFileSync(file, "utf8"), context, {filename: file});
   }

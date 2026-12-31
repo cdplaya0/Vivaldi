@@ -455,7 +455,7 @@ document.querySelector("#scene-speaker-rows").addEventListener("input", event =>
 });
 
 document.querySelector("#scene-capture").addEventListener("click", async event => {
-  const token = requireHubToken(sceneEditorStatus);
+  const token = await requestAccessCode();
   if (!token) return;
   const name = sceneEditor.elements.name.value.trim();
   if (!name) {
@@ -486,7 +486,7 @@ document.querySelector("#scene-capture").addEventListener("click", async event =
 
 sceneEditor.addEventListener("submit", async event => {
   event.preventDefault();
-  const token = requireHubToken(sceneEditorStatus);
+  const token = await requestAccessCode();
   if (!token) return;
   const built = buildScenePayload(editor, sceneEditor.elements.name.value);
   if (built.error) {
@@ -536,7 +536,7 @@ sceneGrid.addEventListener("click", async event => {
   }
   const favorite = event.target.closest("[data-scene-favorite]");
   if (favorite) {
-    const token = requireHubToken(scenesStatus);
+    const token = await requestAccessCode();
     if (!token) return;
     favorite.disabled = true;
     try {
@@ -563,7 +563,7 @@ sceneGrid.addEventListener("click", async event => {
   const remove = event.target.closest("[data-scene-delete]");
   if (!remove) return;
   closeSceneMenus();
-  const token = requireHubToken(scenesStatus);
+  const token = await requestAccessCode();
   if (!token) return;
   const scene = savedScenes.find(item => item.id === remove.dataset.sceneDelete);
   if (!scene || !window.confirm(`Delete "${scene.name}"?`)) return;
