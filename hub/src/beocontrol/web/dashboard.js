@@ -81,7 +81,7 @@ document.querySelector("#favorites-page").addEventListener("click", async event 
   const scene = event.target.closest("[data-favorite-scene-apply]");
   if (scene) {
     const tileStatus = scene.querySelector(".scene-tile-status");
-    const token = requireHubToken(tileStatus);
+    const token = await requestAccessCode();
     if (!token) return;
     scene.disabled = true;
     tileStatus.textContent = "";
@@ -225,7 +225,7 @@ async function changeMusicTimer(method) {
     musicSleepStatus.textContent = "Choose an online speaker.";
     return;
   }
-  const token = requireHubToken(musicSleepStatus);
+  const token = await requestAccessCode();
   if (!token || timerSaving) return;
   timerSaving = true;
   timerGeneration += 1;

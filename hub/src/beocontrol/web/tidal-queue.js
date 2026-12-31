@@ -71,12 +71,10 @@ queueClose.addEventListener("click", () => queueDialog.close());
 queueList.addEventListener("click", async event => {
   const button = event.target.closest("[data-queue-edit]");
   if (!button || !queueState || queueSaving) return;
-  const token = getHubToken();
   const speaker = speakerSelect.value;
-  if (!token || !speaker) {
-    queueStatus.textContent = "Save the hub control token on System to edit the queue.";
-    return;
-  }
+  if (!speaker) return;
+  const token = await requestAccessCode();
+  if (!token) return;
   const index = Number(button.dataset.queueIndex);
   const upcoming = queueState.items.map(item => item.source_internal_id);
   const current = queueState.current_track_id;
@@ -122,13 +120,10 @@ queueList.addEventListener("click", async event => {
 queueDialog.addEventListener("close", () => { queueGeneration += 1; });
 
 async function updateQueueSetting(setting) {
-  const token = getHubToken();
-  if (!token) {
-    queueStatus.textContent = "Save the hub control token on System to change queue settings.";
-    return;
-  }
   const speaker = speakerSelect.value;
   if (!speaker || queueSaving) return;
+  const token = await requestAccessCode();
+  if (!token) return;
   queueSaving = true;
   queueGeneration += 1;
   queueShuffle.disabled = true;

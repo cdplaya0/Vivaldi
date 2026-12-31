@@ -14,13 +14,13 @@ const hueSchedule = document.querySelector("#hue-schedule");
 const hueTriggerStatus = document.querySelector("#hue-trigger-status");
 const HUE_DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-function hueHeaders() {
-  const token = requireHubToken(hueStatus);
+async function hueHeaders() {
+  const token = await requestAccessCode();
   return token ? {"X-BEO-TOKEN": token, "Content-Type": "application/json"} : null;
 }
 
 async function hueRequest(path, method, body) {
-  const headers = hueHeaders();
+  const headers = await hueHeaders();
   if (!headers) return null;
   return api(path, {method, headers, body: body === undefined ? undefined : JSON.stringify(body)});
 }
@@ -322,7 +322,7 @@ function stopHueBeat() {
 }
 
 async function startHueBeat() {
-  const headers = hueHeaders();
+  const headers = await hueHeaders();
   if (!headers) return;
   if (!navigator.mediaDevices?.getUserMedia) {
     hueBeatStatus.textContent = "Microphone access needs this page to be opened at http://localhost:8000 or over HTTPS.";

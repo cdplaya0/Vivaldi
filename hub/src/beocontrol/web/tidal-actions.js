@@ -8,13 +8,8 @@ document.addEventListener("click", async event => {
   if (favoriteButton) {
     const trackId = favoriteButton.dataset.favoriteTrack;
     const favorited = favoritedTrackIds.has(trackId);
-    const token = getHubToken();
-    if (!token) {
-      hubTokenStatus.textContent = "Save BEO_API_TOKEN from hub/.env on System → Control access before saving favorites.";
-      window.location.hash = "#system";
-      window.setTimeout(() => hubTokenInput.focus(), 0);
-      return;
-    }
+    const token = await requestAccessCode();
+    if (!token) return;
     favoriteButton.disabled = true;
     try {
       await tidalApi(`/tidal/favorites/${encodeURIComponent(trackId)}`, {
@@ -30,7 +25,7 @@ document.addEventListener("click", async event => {
       tidalStatus.textContent = favorited ? "Removed from Tidal favorites." : "Saved to Tidal favorites.";
     } catch (error) {
       if (handleHubTokenError(error)) {
-        tidalStatus.textContent = "Hub token rejected. Update it on System → Control access.";
+        tidalStatus.textContent = "That access code did not work.";
       } else {
         tidalStatus.textContent = `Could not update favorite: ${error.message}`;
       }
@@ -47,7 +42,6 @@ document.addEventListener("click", async event => {
       || (currentTrack?.id === playlistTrackId ? currentTrack : null);
     playlistDialogTrack.textContent = track ? `${track.title} · ${track.artist}` : "";
     playlistDialogStatus.textContent = "";
-    playlistTokenSettings.hidden = true;
     playlistDialog.showModal();
     try {
       await loadPlaylists();
@@ -69,30 +63,15 @@ document.addEventListener("click", async event => {
     return;
   }
 
-  if (event.target.closest("#playlist-token-settings")) {
-    playlistDialog.close();
-    window.location.hash = "#system";
-    window.setTimeout(() => {
-      hubTokenInput.focus();
-      hubTokenInput.scrollIntoView({block: "center", behavior: "smooth"});
-    }, 0);
-    return;
-  }
-
   if (event.target.closest("#create-playlist")) {
-    const token = getHubToken();
     const name = newPlaylistName.value.trim();
-    if (!token) {
-      playlistDialogStatus.textContent =
-        "Save BEO_API_TOKEN from hub/.env on System → Control access, then try again.";
-      playlistTokenSettings.hidden = false;
-      return;
-    }
     if (!name) {
       playlistDialogStatus.textContent = "Enter a playlist name.";
       newPlaylistName.focus();
       return;
     }
+    const token = await requestAccessCode();
+    if (!token) return;
     playlistCreateButton.disabled = true;
     try {
       const result = await tidalApi("/tidal/playlists", {
@@ -111,9 +90,7 @@ document.addEventListener("click", async event => {
       playlistDialogStatus.textContent = `Created "${playlist.name}".`;
     } catch (error) {
       if (handleHubTokenError(error)) {
-        playlistDialogStatus.textContent =
-          "The saved hub token was rejected. Update it from hub/.env, then try again.";
-        playlistTokenSettings.hidden = false;
+        playlistDialogStatus.textContent = "That access code did not work.";
       } else {
         playlistDialogStatus.textContent = `Could not create playlist: ${error.message}`;
       }
@@ -124,15 +101,10 @@ document.addEventListener("click", async event => {
   }
 
   if (event.target.closest("#playlist-add-track")) {
-    const token = getHubToken();
-    if (!token) {
-      playlistDialogStatus.textContent =
-        "Save BEO_API_TOKEN from hub/.env on System → Control access, then try again.";
-      playlistTokenSettings.hidden = false;
-      return;
-    }
     const playlistId = playlistSelect.value;
     if (!playlistTrackId || !playlistId) return;
+    const token = await requestAccessCode();
+    if (!token) return;
     playlistAddButton.disabled = true;
     try {
       await tidalApi(
@@ -142,9 +114,7 @@ document.addEventListener("click", async event => {
       playlistDialogStatus.textContent = `Added to "${playlists.get(playlistId).name}".`;
     } catch (error) {
       if (handleHubTokenError(error)) {
-        playlistDialogStatus.textContent =
-          "The saved hub token was rejected. Update it from hub/.env, then try again.";
-        playlistTokenSettings.hidden = false;
+        playlistDialogStatus.textContent = "That access code did not work.";
       } else {
         playlistDialogStatus.textContent = `Could not add track: ${error.message}`;
       }
@@ -168,16 +138,13 @@ document.addEventListener("click", async event => {
 
   const collectionButton = event.target.closest("[data-collection-id]");
   if (collectionButton) {
-    const token = getHubToken();
     const speaker = speakerSelect.value;
     if (!speaker) {
       tidalStatus.textContent = "Choose an online speaker first.";
       return;
     }
-    if (!token) {
-      tidalStatus.textContent = "Save the hub control token on System to play music.";
-      return;
-    }
+    const token = await requestAccessCode();
+    if (!token) return;
     const {collectionKind, collectionId, collectionMode, collectionTitle} = collectionButton.dataset;
     collectionButton.disabled = true;
     tidalStatus.textContent = `${collectionMode === "play" ? "Starting" : "Queueing"} ${collectionTitle}...`;
@@ -201,16 +168,13 @@ document.addEventListener("click", async event => {
   const queueTrackButton = event.target.closest("[data-queue-track]");
   if (queueTrackButton) {
     const track = resultTracks.get(queueTrackButton.dataset.queueTrack);
-    const token = getHubToken();
     const speaker = speakerSelect.value;
     if (!track || !speaker) {
       tidalStatus.textContent = "Choose an online speaker first.";
       return;
     }
-    if (!token) {
-      tidalStatus.textContent = "Save the hub control token on System to add tracks to the queue.";
-      return;
-    }
+    const token = await requestAccessCode();
+    if (!token) return;
     queueTrackButton.disabled = true;
     try {
       await tidalApi(`/speakers/${encodeURIComponent(speaker)}/playback/queue/tracks`, {

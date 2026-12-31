@@ -61,14 +61,13 @@ collectionDialog.addEventListener("click", async event => {
   }
   const trackButton = event.target.closest("[data-collection-track]");
   if (!trackButton) return;
-  const token = getHubToken();
   const speaker = speakerSelect.value;
-  if (!speaker || !token) {
-    collectionStatus.textContent = speaker
-      ? "Save the hub control token on System to play music."
-      : "Choose an online speaker first.";
+  if (!speaker) {
+    collectionStatus.textContent = "Choose an online speaker first.";
     return;
   }
+  const token = await requestAccessCode();
+  if (!token) return;
   const index = Number(trackButton.dataset.collectionIndex);
   const track = collectionTracks[index];
   const play = trackButton.dataset.collectionTrack === "play";

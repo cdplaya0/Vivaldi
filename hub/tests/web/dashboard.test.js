@@ -42,7 +42,7 @@ function createHarness() {
       return response;
     },
     escapeMarkup: text => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;"),
-    requireHubToken: () => "token",
+    requestAccessCode: async () => "token",
     showView() {}, openCollection() {}, loadLibrary() {},
   });
   vm.runInContext(source, context);

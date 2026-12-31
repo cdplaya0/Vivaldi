@@ -61,17 +61,6 @@ window.addEventListener("hashchange", () => showView(currentView()));
 window.addEventListener("popstate", () => showView(currentView()));
 showView(currentView());
 
-function getHubControlToken() {
-  return localStorage.getItem("beocontrol-api-token");
-}
-
-function requireHubToken(statusElement) {
-  const token = getHubControlToken();
-  if (token) return token;
-  statusElement.textContent = "Save the hub control token on System → Control access before making changes.";
-  return null;
-}
-
 function listOfNames(names) {
   if (names.length < 2) return names.join("");
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
@@ -176,7 +165,7 @@ async function loadSpeakers() {
 document.addEventListener("change", async event => {
   const slider = event.target.closest("[data-speaker]");
   if (!slider) return;
-  const token = requireHubToken(systemStatus);
+  const token = await requestAccessCode();
   if (!token) return;
 
   slider.disabled = true;
@@ -235,7 +224,7 @@ document.addEventListener("click", async event => {
   const applyButton = event.target.closest("[data-apply]");
   if (applyButton) {
     const result = applyButton.closest("[data-scene-card]").querySelector("[data-scene-result]");
-    const token = requireHubToken(result);
+    const token = await requestAccessCode();
     if (!token) return;
     applyButton.disabled = true;
     applyButton.textContent = "Starting...";
@@ -257,7 +246,7 @@ document.addEventListener("click", async event => {
 
   const addButton = event.target.closest("[data-add-speaker]");
   if (!addButton) return;
-  const token = requireHubToken(systemStatus);
+  const token = await requestAccessCode();
   if (!token) return;
   addButton.disabled = true;
   try {
@@ -285,7 +274,7 @@ document.addEventListener("submit", async event => {
   const form = event.target.closest("[data-rename-form]");
   if (!form) return;
   event.preventDefault();
-  const token = requireHubToken(systemStatus);
+  const token = await requestAccessCode();
   if (!token) return;
   const speakerId = form.dataset.renameForm;
   const input = form.querySelector("input");
@@ -321,7 +310,7 @@ document.addEventListener("submit", async event => {
   const form = event.target.closest("[data-play-together-form]");
   if (!form) return;
   event.preventDefault();
-  const token = requireHubToken(systemStatus);
+  const token = await requestAccessCode();
   if (!token) return;
   const speakerId = form.dataset.playTogetherForm;
   const speakerName = document.querySelector(`[data-speaker-name="${CSS.escape(speakerId)}"]`).textContent;

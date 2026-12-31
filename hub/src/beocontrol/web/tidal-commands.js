@@ -19,15 +19,8 @@ async function sendPlaybackCommand(command) {
     }
     return false;
   }
-  const token = getHubToken();
-  if (!token) {
-    hubTokenStatus.textContent = "Enter BEO_API_TOKEN from hub/.env and select Save before using controls.";
-    if (document.body.dataset.view === "swipe-mode") {
-      albumPlaybackStatus.textContent = "Save the hub control token on System before using controls.";
-    }
-    hubTokenInput.focus();
-    return false;
-  }
+  const token = await requestAccessCode();
+  if (!token) return false;
   const swipeMode = document.body.dataset.view === "swipe-mode" &&
     (command === "next" || command === "previous");
   if (swipeMode && albumViewLoaded) {

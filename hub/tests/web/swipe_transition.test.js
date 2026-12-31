@@ -36,6 +36,8 @@ function createHarness({initialView = "listen", speaker = "spk"} = {}) {
       addEventListener(name, fn) { (listeners[name] ||= []).push(fn); },
       setPointerCapture() {}, setAttribute() {}, removeAttribute() {},
       getAttribute: () => null, focus() {}, closest: () => null,
+      showModal() { this.open = true; },
+      close() { this.open = false; (listeners.close || []).forEach(fn => fn()); },
       getBoundingClientRect: () => ({top: 0, height: 360, ...(rect || {left: 0, width: 0})}),
       querySelector(selector) { return query(this.id, selector); },
       querySelectorAll: () => [],
@@ -337,7 +339,7 @@ test("swipe progress reflects playback and seeks with the shared control", async
   assert.equal(progress.disabled, false);
 });
 
-test("swipe seeking reports missing token and seek errors", async () => {
+test("swipe seeking asks for the access code, skips the seek when it is dismissed, and reports seek errors", async () => {
   const h = createHarness();
   await loaded(h);
   h.playbackState = {title: "B", position_ms: 12000, duration_ms: 180000, state: "paused"};
@@ -349,8 +351,12 @@ test("swipe seeking reports missing token and seek errors", async () => {
   h.token = null;
   progress.value = "45000";
   progress.listeners.input[0]();
-  await progress.listeners.change[0]();
-  assert.match(h.element("#album-playback-status").textContent, /token.*before seeking/);
+  const seekWithoutCode = progress.listeners.change[0]();
+  await h.settle();
+  const dialog = h.element("#access-code-dialog");
+  assert.equal(dialog.open, true);
+  dialog.close();
+  await seekWithoutCode;
   assert.equal(progress.value, "12000");
   assert.equal(h.calls.filter(call => call.endsWith("/playback/seek")).length, 0);
 

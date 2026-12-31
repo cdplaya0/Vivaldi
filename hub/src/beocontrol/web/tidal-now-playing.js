@@ -73,7 +73,7 @@ async function initializeTidal() {
   try {
     const status = await tidalApi("/tidal/status");
     if (!status.configured) {
-      tidalStatus.textContent = "Tidal search needs an API client ID in hub/.env. See README setup.";
+      tidalStatus.textContent = "Tidal search needs an API client ID. See the README setup.";
       connectButton.hidden = true;
       return;
     }
@@ -106,40 +106,9 @@ connectButton.addEventListener("click", () => {
   window.location.assign("/tidal/connect");
 });
 
-hubTokenInput.value = getHubToken() || "";
-hubTokenForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  const token = hubTokenInput.value.trim();
-  if (!token) {
-    hubTokenStatus.textContent = "Enter BEO_API_TOKEN from hub/.env.";
-    return;
-  }
-  const saveButton = hubTokenForm.querySelector('button[type="submit"]');
-  saveButton.disabled = true;
-  hubTokenStatus.textContent = "Checking hub token...";
-  try {
-    await tidalApi("/control/validate-token", {
-      headers: {"X-BEO-TOKEN": token}
-    });
-    localStorage.setItem("beocontrol-api-token", token);
-    hubTokenStatus.textContent = "Hub token verified and saved on this device.";
-  } catch (error) {
-    localStorage.removeItem("beocontrol-api-token");
-    hubTokenStatus.textContent = error.status === 401
-      ? "Token rejected. Copy the current BEO_API_TOKEN from hub/.env."
-      : `Could not verify hub token: ${error.message}`;
-  } finally {
-    saveButton.disabled = false;
-  }
-});
-
 async function playTidalTrack(track) {
-  const token = getHubToken();
-  if (!token) {
-    hubTokenStatus.textContent = "Enter BEO_API_TOKEN from hub/.env and select Save before using controls.";
-    hubTokenInput.focus();
-    return false;
-  }
+  const token = await requestAccessCode();
+  if (!token) return false;
   try {
     await tidalApi(`/speakers/${encodeURIComponent(speakerSelect.value)}/tidal/play`, {
       method: "POST",
@@ -171,18 +140,14 @@ speakerSelect.addEventListener("change", () => {
 });
 
 async function seekPlayback(input) {
-  const token = getHubToken();
-  if (!token) {
-    hubTokenStatus.textContent = "Save the hub control token on System before seeking.";
-    if (document.body.dataset.view === "swipe-mode") {
-      albumPlaybackStatus.textContent = "Save the hub control token on System before seeking.";
-    }
+  const speaker = speakerSelect.value;
+  if (!speaker || input.disabled || seekSaving) {
     seekingInput = null;
     renderProgress();
     return;
   }
-  const speaker = speakerSelect.value;
-  if (!speaker || input.disabled || seekSaving) {
+  const token = await requestAccessCode();
+  if (!token) {
     seekingInput = null;
     renderProgress();
     return;
@@ -235,14 +200,12 @@ window.addEventListener("speakers-updated", async () => {
 window.setInterval(renderProgress, 250);
 
 volumeInput.addEventListener("change", async () => {
-  const token = getHubToken();
+  if (!speakerSelect.value) return;
+  const token = await requestAccessCode();
   if (!token) {
-    hubTokenStatus.textContent = "Save the hub control token before changing volume.";
     volumeInput.value = String(currentVolume);
-    hubTokenInput.focus();
     return;
   }
-  if (!speakerSelect.value) return;
   const volume = Number(volumeInput.value);
   volumeInput.disabled = true;
   try {
@@ -252,11 +215,11 @@ volumeInput.addEventListener("change", async () => {
     );
     currentVolume = volume;
     volumeValue.textContent = `${volume}%`;
-    hubTokenStatus.textContent = "Volume updated.";
+    tidalStatus.textContent = "Volume updated.";
   } catch (error) {
     handleHubTokenError(error);
     volumeInput.value = String(currentVolume);
-    hubTokenStatus.textContent = `Could not change volume: ${error.message}`;
+    tidalStatus.textContent = `Could not change volume: ${error.message}`;
   } finally {
     volumeInput.disabled = false;
   }

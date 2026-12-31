@@ -45,15 +45,8 @@ document.addEventListener("keydown", event => {
 });
 
 async function restartCurrentTrack() {
-  const token = getHubToken();
-  if (!token) {
-    hubTokenStatus.textContent = "Enter BEO_API_TOKEN from hub/.env and select Save before using controls.";
-    if (document.body.dataset.view === "swipe-mode") {
-      albumPlaybackStatus.textContent = "Save the hub control token on System before using controls.";
-    }
-    hubTokenInput.focus();
-    return;
-  }
+  const token = await requestAccessCode();
+  if (!token) return;
   try {
     await tidalApi(`/speakers/${encodeURIComponent(speakerSelect.value)}/playback/seek`, {
       method: "POST",
@@ -180,13 +173,10 @@ async function loadRepeatMode() {
 }
 
 repeatButton.addEventListener("click", async () => {
-  const token = getHubToken();
-  if (!token) {
-    repeatStatus.textContent = "Save the hub control token on System to change repeat.";
-    return;
-  }
   const speaker = speakerSelect.value;
   if (!speaker || repeatMode === null || repeatSaving) return;
+  const token = await requestAccessCode();
+  if (!token) return;
   const enabled = repeatMode !== "track";
   repeatSaving = true;
   repeatGeneration += 1;
