@@ -86,11 +86,16 @@ function renderProgress() {
     ? Date.now() - progressUpdatedAt
     : 0;
   const position = Math.min(duration, Math.max(0, Math.round(currentPositionMs + elapsed)));
-  progressInput.max = String(duration);
-  progressInput.disabled = duration === 0;
-  if (!isSeeking) progressInput.value = String(position);
-  elapsedTime.textContent = formatTime(isSeeking ? Number(progressInput.value) : position);
-  durationTime.textContent = formatTime(duration);
+  for (const [input, elapsedLabel, durationLabel] of [
+    [progressInput, elapsedTime, durationTime],
+    [swipeProgressInput, swipeElapsedTime, swipeDurationTime]
+  ]) {
+    input.max = String(duration);
+    input.disabled = duration === 0 || seekSaving;
+    if (input !== seekingInput) input.value = String(position);
+    elapsedLabel.textContent = formatTime(input === seekingInput ? Number(input.value) : position);
+    durationLabel.textContent = formatTime(duration);
+  }
 }
 
 function updateFavoriteButtons(trackId) {

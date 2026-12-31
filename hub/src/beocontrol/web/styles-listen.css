@@ -269,7 +269,8 @@
   margin-top: 24px;
 }
 
-#tidal-progress {
+#tidal-progress,
+#swipe-progress {
   width: 100%;
   min-height: 36px;
   margin: 0;
@@ -278,7 +279,8 @@
   touch-action: pan-x;
 }
 
-#tidal-progress:disabled {
+#tidal-progress:disabled,
+#swipe-progress:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -689,6 +691,38 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
+}
+
+#tidal-library-heading {
+  margin: 0;
+  font-size: 1rem;
+}
+
+#tidal-library-status {
+  margin: 12px 0;
+}
+
+#tidal-library-more {
+  margin-bottom: 12px;
+}
+
+#tidal-search-form {
+  margin-top: 20px;
+}
+
+.search-drawer [data-library-kind],
+.search-drawer #tidal-library-more {
+  border-color: rgb(255 255 255 / 0.6);
+  background: #141518;
+  color: #fff;
+}
+
+.search-drawer [data-library-kind]:hover,
+.search-drawer #tidal-library-more:hover,
+.search-kinds button[aria-pressed="true"] {
+  border-color: #fff;
+  background: #fff;
+  color: #171715;
 }
 
 .search-kinds label {

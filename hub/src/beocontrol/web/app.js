@@ -26,6 +26,7 @@ function currentView() {
     return "system";
   }
   if (hash === "scenes" || hash === "scenes-section") return "scenes";
+  if (hash === "favorites") return "favorites";
   if (hash === "lights") return "lights";
   if (hash === "swipe-mode" || hash === "album-view") return "swipe-mode";
   return "listen";
@@ -110,6 +111,12 @@ async function openPlayTogether(form) {
 function closePlayTogether(speakerId) {
   document.querySelector(`[data-play-together-form="${CSS.escape(speakerId)}"]`).hidden = true;
   document.querySelector(`[data-play-together-toggle="${CSS.escape(speakerId)}"]`).setAttribute("aria-expanded", "false");
+}
+
+function formatSceneResults(results) {
+  return results.length
+    ? results.map(result => `${result.hue_scene_id ? "Hue scene" : result.music_speaker_id ? `Music on ${result.music_speaker_id}` : result.speaker_id}: ${result.status}${result.message ? ` (${result.message})` : ""}`).join("; ")
+    : "Scene has no actions.";
 }
 
 async function loadSpeakers() {
@@ -235,9 +242,7 @@ document.addEventListener("click", async event => {
         method: "POST",
         headers: {"X-BEO-TOKEN": token}
       });
-      scenesStatus.textContent = results.length
-        ? results.map(result => `${result.speaker_id}: ${result.status}${result.message ? ` (${result.message})` : ""}`).join("; ")
-        : "Scene has no speaker actions.";
+      scenesStatus.textContent = formatSceneResults(results);
     } catch (error) {
       scenesStatus.textContent = `Could not apply scene: ${error.message}`;
     } finally {

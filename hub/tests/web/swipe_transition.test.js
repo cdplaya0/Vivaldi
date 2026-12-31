@@ -14,7 +14,7 @@ const RECTS = {
   "far-next": {left: 1040, width: 280},
 };
 
-function createHarness() {
+function createHarness({initialView = "listen", speaker = "spk"} = {}) {
   const elements = new Map();
   const makeElement = (id, rect) => {
     const listeners = {};
@@ -61,7 +61,7 @@ function createHarness() {
     return elements.get(key);
   };
   const body = makeElement("body");
-  body.dataset.view = "swipe-mode";
+  body.dataset.view = initialView;
   const page = makeElement("page");
   const document = {
     body, addEventListener() {}, querySelectorAll: () => [],
@@ -70,33 +70,40 @@ function createHarness() {
   const grid = query("page", ".album-view-grid");
   grid.append = () => {};
   const title = slot => query("page", `[data-album-slot="${slot}"]`).querySelector("h2");
-  document.querySelector("#tidal-speaker").value = "spk";
+  document.querySelector("#tidal-speaker").value = speaker;
 
   const timers = [];
   const windowListeners = {};
   const calls = [];
   const pending = [];
-  const harness = {calls, pending, timers, grid, title, failCommand: false, commandDone: false, staleReads: 0};
+  const harness = {
+    calls, pending, timers, grid, title, failCommand: false, commandDone: false, staleReads: 0,
+    queueState: null, failQueue: false, token: "token",
+    playbackState: null, requestOptions: [],
+    element: selector => document.querySelector(selector),
+  };
   const track = name => ({title: name});
   const fetch = async (url, options = {}) => {
     const method = options.method || "GET";
     calls.push(`${method} ${url}`);
+    harness.requestOptions.push({url, options});
     if (url === "/tidal/status") return {ok: true, json: async () => ({configured: false})};
     let release;
     const gate = new Promise(resolve => { release = resolve; });
     pending.push({url, release});
     await gate;
-    const failing = harness.failCommand && method === "POST";
-    if (method === "POST" && !failing) harness.commandDone = true;
+    const failing = (harness.failCommand && method === "POST") ||
+      (harness.failQueue && url.endsWith("/queue/context"));
+    if (method === "POST" && !failing && !url.endsWith("/seek")) harness.commandDone = true;
     const stale = harness.commandDone && harness.staleReads > 0 && url.endsWith("/queue/context");
     if (stale) harness.staleReads -= 1;
     const [prev, cur, next] = harness.commandDone && !stale ? ["B", "C", "D"] : ["A", "B", "C"];
     return {
       ok: !failing, status: failing ? 500 : 200, text: async () => "boom",
       json: async () => url.endsWith("/queue/context")
-        ? {queue_id: "q", previous: track(prev), current: track(cur), next: track(next),
+        ? harness.queueState || {queue_id: "q", previous: track(prev), current: track(cur), next: track(next),
            position_known: true}
-        : {title: cur},
+        : harness.playbackState || {title: cur},
     };
   };
   const window = {
@@ -106,10 +113,15 @@ function createHarness() {
   };
   const context = vm.createContext({
     document, window, fetch, console,
-    localStorage: {getItem: () => "token", removeItem() {}},
+    localStorage: {getItem: () => harness.token, removeItem() { harness.token = null; }},
   });
   runScripts(vm, context);
-  harness.viewChanged = () => windowListeners["view-changed"].forEach(fn => fn());
+  harness.loadNowPlaying = () => vm.runInContext("loadNowPlaying()", context);
+  harness.viewChanged = () => {
+    body.dataset.view = "swipe-mode";
+    windowListeners["view-changed"].forEach(fn => fn());
+  };
+  harness.resize = () => windowListeners.resize.forEach(fn => fn());
   harness.settle = async () => {
     for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
   };
@@ -145,6 +157,25 @@ async function loaded(h) {
   await h.release("/tidal");
   assert.equal(h.title("current").textContent, "B");
 }
+
+test("directly opening swipe mode positions cards before a speaker is selected", () => {
+  const h = createHarness({initialView: "swipe-mode", speaker: ""});
+  const previous = h.slots.find(el => el.dataset.albumSlot === "previous");
+  const next = h.slots.find(el => el.dataset.albumSlot === "next");
+  assert.match(previous.style.props.transform, /translateX\(-342px\)/);
+  assert.match(next.style.props.transform, /translateX\(342px\)/);
+  assert.match(h.element("#album-view-status").textContent, /Choose an online speaker/);
+});
+
+test("resizing swipe mode repositions the cards", async () => {
+  const h = createHarness();
+  await loaded(h);
+  const current = h.slots.find(el => el.dataset.albumSlot === "current");
+  current.getBoundingClientRect = () => ({width: 200});
+  h.resize();
+  const previous = h.slots.find(el => el.dataset.albumSlot === "previous");
+  assert.match(previous.style.props.transform, /translateX\(-190px\)/);
+});
 
 test("next swipe tracks the pointer, slides one slot, shifts optimistically, then renders real data", async () => {
   const h = createHarness();
@@ -236,4 +267,130 @@ test("failed command rolls back to the original cards and shows the error", asyn
   assert.equal(h.grid.classes.size, 0);
   assert.equal(shift(h), 0);
   assert.equal(h.calls.filter(call => call.endsWith("/queue/context")).length, 1);
+});
+
+test("unknown queue position explains the problem and retry refreshes the neighbors", async () => {
+  const h = createHarness();
+  h.queueState = {current: {title: "B"}, position_known: false, truncated: false};
+  h.viewChanged();
+  await h.settle();
+  await h.release("/queue/context");
+  assert.equal(h.title("previous").textContent, "Previous unavailable");
+  assert.equal(h.title("next").textContent, "Next unavailable");
+  assert.match(h.element("#album-view-status").textContent, /Can't locate the current track/);
+  const retry = h.element("#swipe-queue-retry");
+  assert.equal(retry.hidden, false);
+
+  h.queueState = null;
+  retry.listeners.click[0]();
+  await h.settle();
+  await h.release("/queue/context");
+  assert.equal(h.title("previous").textContent, "A");
+  assert.equal(h.title("next").textContent, "C");
+  assert.equal(retry.hidden, true);
+});
+
+test("queue errors offer a retry and incomplete queues explain missing neighbors", async () => {
+  const h = createHarness();
+  h.failQueue = true;
+  h.viewChanged();
+  await h.settle();
+  await h.release("/queue/context");
+  assert.match(h.element("#album-view-status").textContent, /Could not load Swipe mode: boom/);
+  const retry = h.element("#swipe-queue-retry");
+  assert.equal(retry.hidden, false);
+  h.failQueue = false;
+  h.queueState = {current: {title: "B"}, position_known: true, truncated: true};
+  retry.listeners.click[0]();
+  await h.settle();
+  await h.release("/queue/context");
+  assert.match(h.element("#album-view-status").textContent, /queue may be incomplete/);
+  assert.equal(h.title("next").textContent, "Next unavailable");
+  assert.equal(retry.hidden, false);
+});
+
+test("swipe progress reflects playback and seeks with the shared control", async () => {
+  const h = createHarness();
+  await loaded(h);
+  h.playbackState = {title: "B", position_ms: 12000, duration_ms: 180000, state: "paused"};
+  const nowPlaying = h.loadNowPlaying();
+  await h.settle();
+  await h.release("/tidal");
+  await nowPlaying;
+  const progress = h.element("#swipe-progress");
+  assert.equal(progress.max, "180000");
+  assert.equal(progress.value, "12000");
+  assert.equal(h.element("#swipe-elapsed").textContent, "0:12");
+  assert.equal(h.element("#swipe-duration").textContent, "3:00");
+  progress.value = "45000";
+  progress.listeners.input[0]();
+  assert.equal(h.element("#swipe-elapsed").textContent, "0:45");
+  const seeking = progress.listeners.change[0]();
+  await h.settle();
+  assert.equal(progress.disabled, true);
+  const request = h.requestOptions.find(entry => entry.url.endsWith("/playback/seek"));
+  assert.equal(request.options.body, JSON.stringify({position_ms: 45000}));
+  assert.equal(request.options.headers["X-BEO-TOKEN"], "token");
+  await h.release("/playback/seek");
+  await h.release("/tidal");
+  await seeking;
+  assert.equal(progress.disabled, false);
+});
+
+test("swipe seeking reports missing token and seek errors", async () => {
+  const h = createHarness();
+  await loaded(h);
+  h.playbackState = {title: "B", position_ms: 12000, duration_ms: 180000, state: "paused"};
+  const nowPlaying = h.loadNowPlaying();
+  await h.settle();
+  await h.release("/tidal");
+  await nowPlaying;
+  const progress = h.element("#swipe-progress");
+  h.token = null;
+  progress.value = "45000";
+  progress.listeners.input[0]();
+  await progress.listeners.change[0]();
+  assert.match(h.element("#album-playback-status").textContent, /token.*before seeking/);
+  assert.equal(progress.value, "12000");
+  assert.equal(h.calls.filter(call => call.endsWith("/playback/seek")).length, 0);
+
+  h.token = "token";
+  h.failCommand = true;
+  progress.value = "45000";
+  progress.listeners.input[0]();
+  const seeking = progress.listeners.change[0]();
+  await h.settle();
+  await h.release("/playback/seek");
+  await h.release("/tidal");
+  await seeking;
+  assert.match(h.element("#album-playback-status").textContent, /Could not seek playback: boom/);
+  assert.equal(progress.disabled, false);
+});
+
+test("the player progress control still seeks and both controls disable without a duration", async () => {
+  const h = createHarness();
+  await loaded(h);
+  h.playbackState = {title: "B", queue_id: "q", position_ms: 10000, duration_ms: 100000, state: "paused"};
+  let nowPlaying = h.loadNowPlaying();
+  await h.settle();
+  await h.release("/tidal");
+  await nowPlaying;
+  const progress = h.element("#tidal-progress");
+  progress.value = "30000";
+  progress.listeners.input[0]();
+  const seeking = progress.listeners.change[0]();
+  await h.settle();
+  assert.equal(h.element("#swipe-progress").disabled, true);
+  const request = h.requestOptions.find(entry => entry.url.endsWith("/playback/seek"));
+  assert.equal(request.options.body, JSON.stringify({position_ms: 30000}));
+  await h.release("/playback/seek");
+  await h.release("/tidal");
+  await seeking;
+  h.playbackState.duration_ms = null;
+  nowPlaying = h.loadNowPlaying();
+  await h.settle();
+  await h.release("/tidal");
+  await nowPlaying;
+  assert.equal(progress.disabled, true);
+  assert.equal(h.element("#swipe-progress").disabled, true);
 });

@@ -43,32 +43,50 @@ body[data-view="swipe-mode"] .album-view-heading {
   margin: 0;
 }
 
-body[data-view="swipe-mode"] .album-view-page .album-playback-controls {
+body[data-view="swipe-mode"] .album-view-controls {
   position: fixed;
   z-index: 2;
   right: 0;
   bottom: 0;
   left: 0;
-  margin: 0;
-  padding: 72px 24px max(24px, env(safe-area-inset-bottom));
+  padding: 32px 24px max(24px, env(safe-area-inset-bottom));
   background: linear-gradient(transparent, rgb(8 9 11 / 0.88) 45%);
 }
 
-body[data-view="swipe-mode"] #album-view-status {
+body[data-view="swipe-mode"] .album-view-controls .track-progress {
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+body[data-view="swipe-mode"] .album-view-controls .album-playback-controls {
+  margin-top: 12px;
+}
+
+body[data-view="swipe-mode"] .album-view-queue-status {
   position: fixed;
   z-index: 2;
   top: max(24px, env(safe-area-inset-top));
   left: max(24px, env(safe-area-inset-left));
-  max-width: 60vw;
+  max-width: min(60vw, calc(100vw - 200px));
+}
+
+body[data-view="swipe-mode"] #album-view-status {
   margin: 0;
   text-align: left;
+}
+
+body[data-view="swipe-mode"] #swipe-queue-retry {
+  margin-top: 8px;
+  border-color: rgb(255 255 255 / 0.62);
+  background: rgb(15 16 18 / 0.8);
+  color: #fff;
 }
 
 body[data-view="swipe-mode"] #album-playback-status {
   position: fixed;
   z-index: 3;
   right: 0;
-  bottom: 112px;
+  bottom: 190px;
   left: 0;
   margin: 0;
   pointer-events: none;
@@ -80,8 +98,8 @@ body[data-view="swipe-mode"] #album-playback-status:empty {
 }
 
 body[data-view="swipe-mode"] .album-view-heading,
-body[data-view="swipe-mode"] .album-view-page .album-playback-controls,
-body[data-view="swipe-mode"] #album-view-status {
+body[data-view="swipe-mode"] .album-view-controls,
+body[data-view="swipe-mode"] .album-view-queue-status {
   opacity: 0;
   pointer-events: none;
   transition: opacity 450ms ease, visibility 450ms ease;
@@ -89,10 +107,11 @@ body[data-view="swipe-mode"] #album-view-status {
 }
 
 body[data-view="swipe-mode"] .album-view-page.chrome-visible .album-view-heading,
-body[data-view="swipe-mode"] .album-view-page.chrome-visible .album-playback-controls,
-body[data-view="swipe-mode"] .album-view-page.chrome-visible #album-view-status,
+body[data-view="swipe-mode"] .album-view-page.chrome-visible .album-view-controls,
+body[data-view="swipe-mode"] .album-view-page.chrome-visible .album-view-queue-status,
 body[data-view="swipe-mode"] .album-view-page:focus-within .album-view-heading,
-body[data-view="swipe-mode"] .album-view-page:focus-within .album-playback-controls {
+body[data-view="swipe-mode"] .album-view-page:focus-within .album-view-controls,
+body[data-view="swipe-mode"] .album-view-page:focus-within .album-view-queue-status {
   opacity: 1;
   pointer-events: auto;
   visibility: visible;
@@ -153,6 +172,7 @@ body[data-view="listen"] .site-footer {
 }
 
 body[data-view="system"],
+body[data-view="favorites"],
 body[data-view="scenes"],
 body[data-view="lights"] {
   background: var(--paper);
@@ -160,6 +180,7 @@ body[data-view="lights"] {
 }
 
 body[data-view="system"] .site-header,
+body[data-view="favorites"] .site-header,
 body[data-view="scenes"] .site-header,
 body[data-view="lights"] .site-header {
   background: rgb(247 246 242 / 0.94);

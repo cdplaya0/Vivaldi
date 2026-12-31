@@ -7,7 +7,7 @@ import secrets
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 import httpx
 
@@ -262,6 +262,34 @@ class TidalService:
             },
         )
         return normalize_collection_results(payload, "albums", limit)
+
+    async def library_page(self, kind: str, cursor: str | None = None) -> dict[str, object]:
+        collections = {
+            "albums": ("userCollectionAlbums", "items,items.coverArt,items.artists"),
+            "artists": ("userCollectionArtists", "items,items.profileArt"),
+            "playlists": ("userCollectionPlaylists", "items,items.coverArt"),
+        }
+        resource, include = collections[kind]
+        params = {"include": include}
+        if cursor:
+            params["page[cursor]"] = cursor
+        payload = await self._account_request(
+            "GET", f"/{resource}/me/relationships/items", params=params
+        )
+        links = payload.get("links")
+        next_link = links.get("next") if isinstance(links, dict) else None
+        next_cursor = None
+        if next_link:
+            if not isinstance(next_link, str):
+                raise ValueError("Tidal returned an invalid library page link")
+            cursors = parse_qs(urlsplit(next_link).query).get("page[cursor]", [])
+            if len(cursors) != 1 or not cursors[0]:
+                raise ValueError("Tidal returned an invalid library page cursor")
+            next_cursor = cursors[0]
+        return {
+            "items": normalize_collection_results(payload, kind, limit=len(_records(payload.get("data")))),
+            "next_cursor": next_cursor,
+        }
 
     async def track_details(self, track_id: str) -> dict[str, object]:
         payload = await self._account_request(

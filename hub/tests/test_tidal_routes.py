@@ -279,6 +279,26 @@ async def test_repeat_routes_authenticate_validate_and_report_failures(tmp_path:
 
 
 @pytest.mark.asyncio
+async def test_library_route_forwards_cursor_and_rejects_unknown_kind(tmp_path: Path) -> None:
+    class FakeTidal(TidalService):
+        async def library_page(self, kind: str, cursor: str | None = None) -> dict[str, object]:
+            return {"items": [{"kind": kind}], "next_cursor": cursor}
+
+    tidal = FakeTidal("client-id", "US", tmp_path / "auth.json")
+    app = FastAPI()
+    app.include_router(create_tidal_routes(tidal, SpeakerManager(()), "token"))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get("/tidal/library/albums", params={"cursor": "next+page"})
+        invalid = await client.get("/tidal/library/tracks")
+
+    assert response.json() == {"items": [{"kind": "albums"}], "next_cursor": "next+page"}
+    assert invalid.status_code == 422
+    await tidal.close()
+
+
+@pytest.mark.asyncio
 async def test_track_details_route_validates_id_and_handles_tidal_errors(tmp_path: Path) -> None:
     class FakeTidal(TidalService):
         async def track_details(self, track_id: str) -> dict[str, object]:

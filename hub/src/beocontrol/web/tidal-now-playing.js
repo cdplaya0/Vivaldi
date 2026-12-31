@@ -160,46 +160,65 @@ async function playTidalTrack(track) {
 }
 
 speakerSelect.addEventListener("change", () => {
+  seekingInput = null;
+  currentPositionMs = 0;
+  currentDurationMs = 0;
+  renderProgress();
   loadRepeatMode();
   loadNowPlaying();
   if (queueDialog.open) loadQueue();
   loadAlbumView();
 });
 
-progressInput.addEventListener("input", () => {
-  isSeeking = true;
-  elapsedTime.textContent = formatTime(Number(progressInput.value));
-});
-
-progressInput.addEventListener("change", async () => {
+async function seekPlayback(input) {
   const token = getHubToken();
   if (!token) {
     hubTokenStatus.textContent = "Save the hub control token on System before seeking.";
-    isSeeking = false;
-    await loadNowPlaying();
+    if (document.body.dataset.view === "swipe-mode") {
+      albumPlaybackStatus.textContent = "Save the hub control token on System before seeking.";
+    }
+    seekingInput = null;
+    renderProgress();
     return;
   }
-  if (!speakerSelect.value || progressInput.disabled) {
-    isSeeking = false;
+  const speaker = speakerSelect.value;
+  if (!speaker || input.disabled || seekSaving) {
+    seekingInput = null;
+    renderProgress();
     return;
   }
 
-  const positionMs = Number(progressInput.value);
-  progressInput.disabled = true;
+  const positionMs = Number(input.value);
+  seekSaving = true;
+  renderProgress();
   try {
-    await tidalApi(`/speakers/${encodeURIComponent(speakerSelect.value)}/playback/seek`, {
+    await tidalApi(`/speakers/${encodeURIComponent(speaker)}/playback/seek`, {
       method: "POST",
       headers: {"Content-Type": "application/json", "X-BEO-TOKEN": token},
       body: JSON.stringify({position_ms: positionMs})
     });
+    if (document.body.dataset.view === "swipe-mode") albumPlaybackStatus.textContent = "";
   } catch (error) {
     handleHubTokenError(error);
     tidalStatus.textContent = `Could not seek playback: ${error.message}`;
+    if (document.body.dataset.view === "swipe-mode") {
+      albumPlaybackStatus.textContent = `Could not seek playback: ${error.message}`;
+    }
   } finally {
-    isSeeking = false;
+    seekingInput = null;
     await loadNowPlaying();
+    seekSaving = false;
+    renderProgress();
   }
-});
+}
+
+for (const input of [progressInput, swipeProgressInput]) {
+  input.addEventListener("input", () => {
+    seekingInput = input;
+    renderProgress();
+  });
+  input.addEventListener("change", () => seekPlayback(input));
+}
 
 window.addEventListener("speakers-updated", async () => {
   try {
@@ -243,18 +262,8 @@ volumeInput.addEventListener("change", async () => {
   }
 });
 
-searchForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  const query = document.querySelector("#tidal-query").value.trim();
-  if (!query) return;
-  const kind = new FormData(searchForm).get("kind") || "tracks";
-  resultsElement.textContent = "Searching Tidal...";
-  resultTracks.clear();
-  try {
-    const result = await tidalApi(`/tidal/search?q=${encodeURIComponent(query)}&kind=${encodeURIComponent(kind)}`);
-    if (kind !== "tracks") {
-      const items = result[kind] || [];
-      resultsElement.innerHTML = items.map(item => `
+function collectionCards(items, kind) {
+  return items.map(item => `
       <article class="card track-result">
         ${item.artwork_url
           ? `<img src="${escapeHtml(item.artwork_url)}" alt="" loading="lazy">`
@@ -269,7 +278,57 @@ searchForm.addEventListener("submit", async event => {
           <button type="button" data-collection-kind="${escapeHtml(kind)}" data-collection-id="${escapeHtml(item.id)}" data-collection-mode="queue" data-collection-title="${escapeHtml(item.title)}">Queue</button>`}
           <button type="button" data-open-kind="${escapeHtml(kind)}" data-open-id="${escapeHtml(item.id)}" data-open-title="${escapeHtml(item.title)}">${kind === "artists" ? "Albums" : "Tracks"}</button>
         </div>
-      </article>`).join("") || `<p>No ${escapeHtml(kind)} found.</p>`;
+      </article>`).join("");
+}
+
+const libraryStatus = document.querySelector("#tidal-library-status");
+const libraryResults = document.querySelector("#tidal-library-results");
+const libraryMore = document.querySelector("#tidal-library-more");
+const libraryButtons = document.querySelectorAll("[data-library-kind]");
+let libraryKind = "";
+let libraryCursor = null;
+let libraryGeneration = 0;
+
+async function loadLibrary(kind, cursor = null) {
+  const generation = ++libraryGeneration;
+  libraryKind = kind;
+  libraryButtons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.libraryKind === kind)));
+  if (!cursor) libraryResults.innerHTML = "";
+  libraryMore.hidden = true;
+  libraryStatus.textContent = "Loading your library...";
+  try {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+    const page = await tidalApi(`/tidal/library/${encodeURIComponent(kind)}${query}`);
+    if (generation !== libraryGeneration) return;
+    libraryResults.insertAdjacentHTML("beforeend", collectionCards(page.items, kind));
+    libraryCursor = page.next_cursor;
+    libraryMore.hidden = !libraryCursor;
+    libraryStatus.textContent = libraryResults.children.length ? "" : `No favorite ${kind} found.`;
+  } catch (error) {
+    if (generation !== libraryGeneration) return;
+    libraryStatus.textContent = `Could not load your library: ${error.message}`;
+    if (cursor) {
+      libraryCursor = cursor;
+      libraryMore.hidden = false;
+    }
+  }
+}
+
+libraryButtons.forEach(button => button.addEventListener("click", () => loadLibrary(button.dataset.libraryKind)));
+libraryMore.addEventListener("click", () => loadLibrary(libraryKind, libraryCursor));
+
+searchForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const query = document.querySelector("#tidal-query").value.trim();
+  if (!query) return;
+  const kind = new FormData(searchForm).get("kind") || "tracks";
+  resultsElement.textContent = "Searching Tidal...";
+  resultTracks.clear();
+  try {
+    const result = await tidalApi(`/tidal/search?q=${encodeURIComponent(query)}&kind=${encodeURIComponent(kind)}`);
+    if (kind !== "tracks") {
+      const items = result[kind] || [];
+      resultsElement.innerHTML = collectionCards(items, kind) || `<p>No ${escapeHtml(kind)} found.</p>`;
       return;
     }
     const tracks = result.tracks || [];
