@@ -1,0 +1,91 @@
+"use strict";
+// The System page's Play together control: what a speaker card says it plays with, the
+// choices it offers, and that a failed read never leaves Save usable.
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+const {runScripts} = require("./load_frontend.js");
+
+function element() {
+  const el = {
+    dataset: {}, textContent: "", innerHTML: "", hidden: false, disabled: false,
+    addEventListener() {}, setAttribute() {}, querySelectorAll: () => [],
+  };
+  el.querySelector = () => element();
+  return el;
+}
+
+function loadApp(fetch) {
+  const context = vm.createContext({
+    document: {body: element(), addEventListener() {}, querySelectorAll: () => [], querySelector: () => element()},
+    window: {addEventListener() {}, dispatchEvent() {}, location: {hash: ""}, history: {pushState() {}}},
+    Event: class {},
+    fetch, console,
+    localStorage: {getItem: () => "token"},
+  });
+  runScripts(vm, context, file => path.basename(file) === "app.js");
+  return code => vm.runInContext(code, context);
+}
+
+const noSpeakers = async () => ({ok: true, json: async () => []});
+
+function playTogetherForm(speakerId) {
+  const container = element();
+  const saveButton = element();
+  const form = element();
+  form.dataset.playTogetherForm = speakerId;
+  form.querySelector = selector => selector === "[data-play-together-options]" ? container : saveButton;
+  return {form, container, saveButton};
+}
+
+test("a speaker card names every speaker it plays together with, escaped", () => {
+  const run = loadApp(noSpeakers);
+  assert.equal(run("playTogetherSummary([])"), "");
+  assert.equal(run("playTogetherSummary(undefined)"), "");
+  assert.equal(
+    run(`playTogetherSummary([{name: "Den"}, {name: "Kitchen <left>"}, {name: null}])`),
+    '<p class="speaker-play-together-summary">Plays together with Den, Kitchen &lt;left&gt; and another speaker</p>'
+  );
+});
+
+test("choices tick the saved speakers and mark ones that cannot be reached", () => {
+  const run = loadApp(noSpeakers);
+  const markup = run(`playTogetherOptions([
+    {jid: "a@products.bang-olufsen.com", name: "Den", host: "10.0.0.77", selected: true},
+    {jid: "b@products.bang-olufsen.com", name: "Office", host: null, selected: false},
+  ])`);
+  const options = markup.split("</label>").filter(part => part.includes("<input"));
+  assert.equal(options.length, 2);
+  assert.match(options[0], /value="a@products\.bang-olufsen\.com"[^>]*checked/);
+  assert.match(options[0], /10\.0\.0\.77/);
+  assert.doesNotMatch(options[1], /checked/);
+  assert.match(options[1], /Not reachable/);
+  assert.match(run("playTogetherOptions([])"), /No other multiroom speakers/);
+});
+
+test("opening the control lists the speaker's peers and enables Save", async () => {
+  const requests = [];
+  const run = loadApp(async url => {
+    requests.push(url);
+    if (url === "/speakers") return noSpeakers();
+    return {ok: true, json: async () => ({peers: [{jid: "a@x", name: "Den", host: "10.0.0.77", selected: false}]})};
+  });
+  const {form, container, saveButton} = playTogetherForm("speaker 1");
+  await run("openPlayTogether")(form);
+
+  assert.ok(requests.includes("/speakers/speaker%201/play-together"));
+  assert.match(container.innerHTML, /Den/);
+  assert.equal(saveButton.disabled, false);
+});
+
+test("a failed read keeps Save off so an empty choice cannot be saved", async () => {
+  const run = loadApp(async url => url === "/speakers"
+    ? noSpeakers()
+    : {ok: false, text: async () => "speaker unreachable"});
+  const {form, container, saveButton} = playTogetherForm("speaker-1");
+  await run("openPlayTogether")(form);
+
+  assert.equal(saveButton.disabled, true);
+  assert.match(container.textContent, /Could not find multiroom speakers: speaker unreachable/);
+});

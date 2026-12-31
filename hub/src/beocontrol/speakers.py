@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import httpx
@@ -26,6 +26,11 @@ logger = logging.getLogger(__name__)
 
 STATUS_REQUEST_TIMEOUT_SECONDS = 5.0
 QUEUE_READ_LIMIT = 1000
+# Starting playback returns before the speaker reports "started", and a Beolink expand only
+# joins an experience that is already running, so the join waits for it within this bound.
+PLAY_TOGETHER_START_WAIT_SECONDS = 10.0
+PLAY_TOGETHER_CONFIRM_SECONDS = 5.0
+PLAY_TOGETHER_POLL_SECONDS = 0.5
 
 
 class SpeakerQueueItem(BaseModel):
@@ -55,6 +60,21 @@ def playback_artwork_url(metadata: PlaybackContentMetadata | None) -> str | None
 
 
 @dataclass
+class PlayTogetherPeer:
+    """A Beolink peer the hub brings into playback it starts; jid is its Beolink id."""
+
+    jid: str
+    name: str | None = None
+
+
+@dataclass
+class PlayTogetherResult:
+    joined: list[str] = field(default_factory=list)
+    already_listening: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)
+
+
+@dataclass
 class SpeakerStatus:
     speaker_id: str
     host: str
@@ -62,23 +82,34 @@ class SpeakerStatus:
     name: str | None = None
     volume: int | None = None
     source: str | None = None
+    play_together: list[PlayTogetherPeer] = field(default_factory=list)
 
 
 class MozartSpeaker:
-    def __init__(self, speaker_id: str, host: str, display_name: str | None = None) -> None:
+    def __init__(
+        self,
+        speaker_id: str,
+        host: str,
+        display_name: str | None = None,
+        play_together: list[PlayTogetherPeer] | None = None,
+    ) -> None:
         self.speaker_id = speaker_id
         self.host = host
         self.display_name = display_name
+        self.play_together = list(play_together or [])
         self.client = MozartClient(host)
         self._queue_settings_lock = asyncio.Lock()
+        self._play_together_task: asyncio.Task[PlayTogetherResult] | None = None
         self.status = SpeakerStatus(
             speaker_id=speaker_id,
             host=host,
             online=False,
             name=display_name,
+            play_together=list(self.play_together),
         )
 
     async def refresh(self) -> SpeakerStatus:
+        self.status.play_together = list(self.play_together)
         try:
             product, volume = await asyncio.gather(
                 self.client.get_product_state(
@@ -107,10 +138,118 @@ class MozartSpeaker:
     async def set_source(self, source: str) -> None:
         await self.client.set_active_source(source)
         self.status.source = source
+        self.schedule_play_together()
 
     async def playback_command(self, command: str) -> None:
         mozart_command = {"next": "skip", "previous": "prev"}.get(command, command)
         await self.client.post_playback_command(mozart_command)
+        if command == "play":
+            self.schedule_play_together()
+
+    def set_play_together(self, peers: list[PlayTogetherPeer]) -> None:
+        self.play_together = list(peers)
+        self.status.play_together = list(peers)
+
+    async def beolink_peers(self) -> list[dict[str, object]]:
+        peers, listening = await asyncio.gather(
+            self.client.get_beolink_peers(_request_timeout=STATUS_REQUEST_TIMEOUT_SECONDS),
+            self._listener_jids(),
+        )
+        return [
+            {
+                "jid": peer.jid,
+                "name": peer.friendly_name,
+                "host": peer.ip_address,
+                "listening": peer.jid in listening,
+            }
+            for peer in peers
+        ]
+
+    def schedule_play_together(self) -> asyncio.Task[PlayTogetherResult] | None:
+        """Join the play-together peers in the background once playback starts.
+
+        Playback routes return without waiting for it. A join still in progress covers a
+        second start, so a burst of starts sends one round of expands.
+        """
+        if not self.play_together:
+            return None
+        task = self._play_together_task
+        if task is None or task.done():
+            task = asyncio.create_task(self._run_play_together())
+            self._play_together_task = task
+        return task
+
+    async def _run_play_together(self) -> PlayTogetherResult:
+        try:
+            return await self.join_play_together()
+        except UPSTREAM_ERRORS:
+            logger.warning(
+                "Could not join the play-together speakers on %s", self.speaker_id, exc_info=True
+            )
+            return PlayTogetherResult(failed=[peer.jid for peer in self.play_together])
+
+    async def _wait_for_own_playback(self) -> bool:
+        """True once this speaker plays its own source; False if it idles or follows another."""
+        attempts = max(1, round(PLAY_TOGETHER_START_WAIT_SECONDS / PLAY_TOGETHER_POLL_SECONDS))
+        for attempt in range(attempts):
+            product = await self.client.get_product_state(
+                _request_timeout=STATUS_REQUEST_TIMEOUT_SECONDS
+            )
+            playback = product.playback
+            state = playback.state.value if playback and playback.state else None
+            if state == "started":
+                source = playback.source.id if playback.source else None
+                return source != "beolink"
+            if attempt < attempts - 1:
+                await asyncio.sleep(PLAY_TOGETHER_POLL_SECONDS)
+        return False
+
+    async def _listener_jids(self) -> set[str]:
+        listeners = await self.client.get_beolink_listeners(
+            _request_timeout=STATUS_REQUEST_TIMEOUT_SECONDS
+        )
+        return {listener.jid for listener in listeners}
+
+    async def join_play_together(self) -> PlayTogetherResult:
+        result = PlayTogetherResult()
+        targets = [peer.jid for peer in self.play_together]
+        if not targets or not await self._wait_for_own_playback():
+            return result
+        listening = await self._listener_jids()
+        pending: list[str] = []
+        for jid in targets:
+            if jid in listening:
+                result.already_listening.append(jid)
+                continue
+            try:
+                await self.client.post_beolink_expand(
+                    jid, _request_timeout=STATUS_REQUEST_TIMEOUT_SECONDS
+                )
+            except UPSTREAM_ERRORS:
+                logger.warning(
+                    "Speaker %s could not expand playback to %s",
+                    self.speaker_id,
+                    jid,
+                    exc_info=True,
+                )
+                result.failed.append(jid)
+            else:
+                pending.append(jid)
+        # An expand answers before the peer joins; it counts once it shows among the listeners.
+        attempts = max(1, round(PLAY_TOGETHER_CONFIRM_SECONDS / PLAY_TOGETHER_POLL_SECONDS))
+        for _ in range(attempts):
+            if not pending:
+                break
+            await asyncio.sleep(PLAY_TOGETHER_POLL_SECONDS)
+            listening = await self._listener_jids()
+            result.joined.extend(jid for jid in pending if jid in listening)
+            pending = [jid for jid in pending if jid not in listening]
+        if pending:
+            logger.warning(
+                "Speakers %s did not join playback on %s", ", ".join(pending), self.speaker_id
+            )
+            result.failed.extend(pending)
+        return result
 
     async def seek_to_position(self, position_ms: int) -> None:
         await self.client.seek_to_position(position_ms)
@@ -201,6 +340,7 @@ class MozartSpeaker:
         )
         await self.client.add_to_queue(item)
         self.status.source = "tidal"
+        self.schedule_play_together()
 
     async def rebuild_tidal_queue(self, track_ids: list[str], resume: bool) -> None:
         """Replace the queue: the speaker can only clear and add, so edits rebuild it.
@@ -277,16 +417,33 @@ class MozartSpeaker:
         raise NotImplementedError("Speaker grouping requires the Phase 0 Beolink API shape")
 
 
+def _registry_play_together(raw: object) -> list[PlayTogetherPeer]:
+    if not isinstance(raw, list):
+        return []
+    return [
+        PlayTogetherPeer(
+            jid=item["jid"],
+            name=item["name"] if isinstance(item.get("name"), str) else None,
+        )
+        for item in raw
+        if isinstance(item, dict) and isinstance(item.get("jid"), str) and item["jid"]
+    ]
+
+
 class SpeakerManager:
     def __init__(self, hosts: tuple[str, ...], registry_path: Path | None = None) -> None:
         self.speakers: dict[str, MozartSpeaker] = {}
         self.registry_path = registry_path
-        configured_hosts: dict[str, tuple[str, str | None]] = {}
+        configured_hosts: dict[str, tuple[str, str | None, list[PlayTogetherPeer]]] = {}
         if registry_path and registry_path.exists():
             try:
                 configured_hosts.update(
                     {
-                        item["host"]: (item["speaker_id"], item.get("name"))
+                        item["host"]: (
+                            item["speaker_id"],
+                            item.get("name"),
+                            _registry_play_together(item.get("play_together")),
+                        )
                         for item in json.loads(registry_path.read_text(encoding="utf-8"))
                         if isinstance(item, dict) and item.get("host") and item.get("speaker_id")
                     }
@@ -294,10 +451,12 @@ class SpeakerManager:
             except (json.JSONDecodeError, OSError):
                 pass
         for host in hosts:
-            configured_hosts.setdefault(host, (f"speaker-{len(configured_hosts) + 1}", None))
-        for host, (speaker_id, display_name) in configured_hosts.items():
+            configured_hosts.setdefault(host, (f"speaker-{len(configured_hosts) + 1}", None, []))
+        for host, (speaker_id, display_name, play_together) in configured_hosts.items():
             if speaker_id not in self.speakers:
-                self.speakers[speaker_id] = MozartSpeaker(speaker_id, host, display_name)
+                self.speakers[speaker_id] = MozartSpeaker(
+                    speaker_id, host, display_name, play_together
+                )
 
     def add(self, host: str, name: str | None = None) -> MozartSpeaker:
         for speaker in self.speakers.values():
@@ -321,6 +480,16 @@ class SpeakerManager:
         self.persist()
         return speaker
 
+    def set_play_together(
+        self, speaker_id: str, peers: list[PlayTogetherPeer]
+    ) -> MozartSpeaker | None:
+        speaker = self.get(speaker_id)
+        if speaker is None:
+            return None
+        speaker.set_play_together(peers)
+        self.persist()
+        return speaker
+
     def persist(self) -> None:
         if self.registry_path is None:
             return
@@ -333,6 +502,7 @@ class SpeakerManager:
                         "speaker_id": speaker.speaker_id,
                         "host": speaker.host,
                         "name": speaker.display_name,
+                        "play_together": [asdict(peer) for peer in speaker.play_together],
                     }
                     for speaker in self.speakers.values()
                 ],
