@@ -12,8 +12,8 @@
   }
 
   if (!supported) {
-    button.disabled = true;
-    status.textContent = "Fullscreen is not available in this browser.";
+    // A note here would cover the phone nav; a button that cannot work is hidden instead.
+    button.hidden = true;
     return;
   }
 

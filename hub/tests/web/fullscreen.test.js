@@ -53,8 +53,8 @@ test("toggles fullscreen and tracks exits initiated outside the button", async (
 
 test("reports unsupported or rejected fullscreen requests", async () => {
   const unsupported = createHarness({supported: false});
-  assert.equal(unsupported.button.disabled, true);
-  assert.match(unsupported.status.textContent, /not available/);
+  assert.equal(unsupported.button.hidden, true);
+  assert.equal(unsupported.status.textContent, "");
 
   const rejected = createHarness({reject: true});
   await rejected.button.click();
