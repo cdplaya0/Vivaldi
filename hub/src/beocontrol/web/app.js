@@ -165,6 +165,8 @@ function openSpeakerSheet(speakerId) {
   document.querySelector("#speaker-name-input").value = speakerName(speaker);
   document.querySelector("#speaker-sheet-host").textContent = speaker.host || "Unknown";
   speakerSheetStatus.textContent = "";
+  document.querySelector("#speaker-remove-confirm").hidden = true;
+  document.querySelector("#speaker-remove").hidden = false;
   openSheet(speakerSheet);
   openPlayTogether(playForm);
 }
@@ -360,6 +362,36 @@ async function scanForSpeakers() {
     button.disabled = false;
   }
 }
+
+async function removeSpeaker() {
+  const speakerId = document.querySelector("#speaker-rename-form").dataset.renameForm;
+  const token = await requestAccessCode();
+  if (!token) return;
+  try {
+    await api(`/speakers/${encodeURIComponent(speakerId)}`, {
+      method: "DELETE",
+      headers: {"X-BEO-TOKEN": token}
+    });
+    speakerSheet.close();
+    await loadSpeakers();
+    window.dispatchEvent(new Event("speakers-updated"));
+  } catch (error) {
+    speakerSheetStatus.textContent = `Could not remove speaker: ${error.message}`;
+  }
+}
+
+document.querySelector("#speaker-remove").addEventListener("click", event => {
+  const speaker = speakerById(document.querySelector("#speaker-rename-form").dataset.renameForm);
+  document.querySelector("#speaker-remove-text").textContent =
+    `Remove ${speaker ? speakerName(speaker) : "this speaker"}? It disappears from Vivaldi and can be added again with Add speaker.`;
+  document.querySelector("#speaker-remove-confirm").hidden = false;
+  event.currentTarget.hidden = true;
+});
+document.querySelector("#speaker-remove-no").addEventListener("click", () => {
+  document.querySelector("#speaker-remove-confirm").hidden = true;
+  document.querySelector("#speaker-remove").hidden = false;
+});
+document.querySelector("#speaker-remove-yes").addEventListener("click", removeSpeaker);
 
 document.querySelector("#add-speaker-open").addEventListener("click", () => {
   openSheet(addSpeakerSheet);

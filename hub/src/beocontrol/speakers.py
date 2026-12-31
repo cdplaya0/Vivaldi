@@ -433,6 +433,7 @@ def _registry_play_together(raw: object) -> list[PlayTogetherPeer]:
 class SpeakerManager:
     def __init__(self, hosts: tuple[str, ...], registry_path: Path | None = None) -> None:
         self.speakers: dict[str, MozartSpeaker] = {}
+        self.retired_ids: set[str] = set()
         self.registry_path = registry_path
         configured_hosts: dict[str, tuple[str, str | None, list[PlayTogetherPeer]]] = {}
         if registry_path and registry_path.exists():
@@ -450,7 +451,11 @@ class SpeakerManager:
                 )
             except (json.JSONDecodeError, OSError):
                 pass
+        self.removed_path = registry_path.with_suffix(".removed.json") if registry_path else None
+        self.removed_hosts = self._load_removed_hosts()
         for host in hosts:
+            if host in self.removed_hosts:
+                continue
             configured_hosts.setdefault(host, (f"speaker-{len(configured_hosts) + 1}", None, []))
         for host, (speaker_id, display_name, play_together) in configured_hosts.items():
             if speaker_id not in self.speakers:
@@ -458,13 +463,46 @@ class SpeakerManager:
                     speaker_id, host, display_name, play_together
                 )
 
+    def _load_removed_hosts(self) -> set[str]:
+        if self.removed_path is None or not self.removed_path.exists():
+            return set()
+        try:
+            raw = json.loads(self.removed_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return set()
+        return {host for host in raw if isinstance(host, str)} if isinstance(raw, list) else set()
+
+    def _persist_removed_hosts(self) -> None:
+        if self.removed_path is None:
+            return
+        self.removed_path.parent.mkdir(parents=True, exist_ok=True)
+        self.removed_path.write_text(json.dumps(sorted(self.removed_hosts)), encoding="utf-8")
+
     def add(self, host: str, name: str | None = None) -> MozartSpeaker:
         for speaker in self.speakers.values():
             if speaker.host == host:
                 return speaker
-        speaker_id = f"speaker-{len(self.speakers) + 1}"
+        # Within a run an id is not reused: a removed speaker's id may still appear in scenes.
+        number = len(self.speakers) + 1
+        while f"speaker-{number}" in self.speakers or f"speaker-{number}" in self.retired_ids:
+            number += 1
+        speaker_id = f"speaker-{number}"
+        if host in self.removed_hosts:
+            self.removed_hosts.discard(host)
+            self._persist_removed_hosts()
         speaker = MozartSpeaker(speaker_id, host, name)
         self.speakers[speaker_id] = speaker
+        self.persist()
+        return speaker
+
+    def remove(self, speaker_id: str) -> MozartSpeaker | None:
+        speaker = self.speakers.pop(speaker_id, None)
+        if speaker is None:
+            return None
+        self.retired_ids.add(speaker_id)
+        # Hosts from BEO_SPEAKER_HOSTS would otherwise come back on the next start.
+        self.removed_hosts.add(speaker.host)
+        self._persist_removed_hosts()
         self.persist()
         return speaker
 

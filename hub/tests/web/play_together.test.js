@@ -10,15 +10,21 @@ const {runScripts} = require("./load_frontend.js");
 function element() {
   const el = {
     dataset: {}, textContent: "", innerHTML: "", hidden: false, disabled: false,
-    addEventListener() {}, setAttribute() {}, querySelectorAll: () => [],
+    addEventListener() {}, setAttribute() {}, querySelectorAll: () => [], close() {},
   };
   el.querySelector = () => element();
   return el;
 }
 
-function loadApp(fetch) {
+function loadApp(fetch, {formSpeaker} = {}) {
+  const renameForm = element();
+  renameForm.dataset.renameForm = formSpeaker;
   const context = vm.createContext({
-    document: {body: element(), addEventListener() {}, querySelectorAll: () => [], querySelector: () => element()},
+    requestAccessCode: async () => "token",
+    document: {
+      body: element(), addEventListener() {}, querySelectorAll: () => [],
+      querySelector: selector => selector === "#speaker-rename-form" ? renameForm : element(),
+    },
     window: {addEventListener() {}, dispatchEvent() {}, location: {hash: ""}, history: {pushState() {}}},
     Event: class {},
     fetch, console,
@@ -100,4 +106,17 @@ test("a speaker row says what it plays and with whom, else Idle or Offline", () 
     subline({online: true, source: "tidal", play_together: [{name: "Den"}, {name: "Kitchen"}]}),
     "Playing Tidal with Den and Kitchen");
   assert.equal(subline({online: true, source: "beolink"}), "Following another speaker");
+});
+
+test("removing a speaker sends an authenticated DELETE and reloads the list", async () => {
+  const requests = [];
+  const run = loadApp(async (url, options = {}) => {
+    requests.push({url, method: options.method || "GET", token: options.headers && options.headers["X-BEO-TOKEN"]});
+    return {ok: true, json: async () => (url === "/speakers" ? [] : {removed: "speaker 2"})};
+  }, {formSpeaker: "speaker 2"});
+  await run("removeSpeaker")();
+  const remove = requests.find(request => request.method === "DELETE");
+  assert.equal(remove.url, "/speakers/speaker%202");
+  assert.equal(remove.token, "token");
+  assert.ok(requests.filter(request => request.url === "/speakers").length >= 2);
 });

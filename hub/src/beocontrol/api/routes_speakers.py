@@ -90,6 +90,14 @@ def create_speaker_routes(manager: SpeakerManager, token: str) -> APIRouter:
             raise HTTPException(404, "Speaker not found")
         return speaker.status
 
+    @router.delete("/{speaker_id}", dependencies=[Depends(require_token)])
+    async def remove_speaker(speaker_id: str):
+        speaker = manager.remove(speaker_id)
+        if speaker is None:
+            raise HTTPException(404, "Speaker not found")
+        await speaker.client.close_api_client()
+        return {"removed": speaker_id}
+
     @router.get("/{speaker_id}/play-together")
     async def get_play_together(speaker_id: str):
         speaker = manager.get(speaker_id)

@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/static/styles-base.css?v=3">
   <link rel="stylesheet" href="/static/styles-listen.css?v=4">
   <link rel="stylesheet" href="/static/styles-swipe.css?v=2">
-  <link rel="stylesheet" href="/static/styles-pages.css?v=12">
+  <link rel="stylesheet" href="/static/styles-pages.css?v=13">
   <link rel="stylesheet" href="/static/styles-focus.css?v=1">
 </head>
 <body>
@@ -583,6 +583,16 @@
         <summary>Details</summary>
         <p class="fold-line"><span>IP address</span><span id="speaker-sheet-host"></span></p>
       </details>
+      <div class="sheet-actions">
+        <button id="speaker-remove" type="button" class="text-button is-danger">Remove speaker</button>
+      </div>
+      <div id="speaker-remove-confirm" class="sheet-confirm" hidden>
+        <p id="speaker-remove-text"></p>
+        <div class="sheet-actions">
+          <button id="speaker-remove-yes" type="button" class="danger-button">Remove</button>
+          <button id="speaker-remove-no" type="button" class="text-button">Keep speaker</button>
+        </div>
+      </div>
     </div>
   </dialog>
   <dialog id="add-speaker-sheet" class="sheet" aria-labelledby="add-speaker-title">
@@ -664,7 +674,7 @@
     </form>
   </dialog>
   <script src="/static/access-code.js?v=1"></script>
-  <script src="/static/app.js?v=settings-2"></script>
+  <script src="/static/app.js?v=settings-3"></script>
   <script src="/static/scenes.js?v=7"></script>
   <script src="/static/hue.js?v=9"></script>
   <script src="/static/tidal-core.js?v=2"></script>

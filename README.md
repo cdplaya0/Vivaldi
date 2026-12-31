@@ -78,6 +78,11 @@ The Android app includes Wi-Fi/LAN discovery using both local DNS-SD/mDNS
 and a bounded `/24` subnet probe. Detected hosts can populate the Speaker IP
 field directly; discovery does not require entering an IP manually.
 
+## Removing a speaker
+
+Open a speaker on the Settings page and select **Remove speaker**. The hub forgets it,
+including a host set in `BEO_SPEAKER_HOSTS`, until you add it again with **Add speaker**.
+
 ## Play together
 
 Tap a speaker on the Settings page to open its sheet, which has **Play together**. It lists the other
