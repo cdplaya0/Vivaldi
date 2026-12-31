@@ -19,11 +19,16 @@
     <a class="wordmark" href="/" aria-label="Vivaldi home">Vivaldi</a>
     <nav aria-label="Main navigation">
       <a href="#listen" data-view="listen">Listen</a>
+      <a href="#favorites" data-view="favorites">Favorites</a>
       <a href="#system" data-view="system">System</a>
       <a href="#scenes" data-view="scenes">Scenes</a>
       <a href="#lights" data-view="lights">Lights</a>
     </nav>
-    <span id="connection" class="connection-status"><span class="status-dot"></span><span id="connection-label">Connecting...</span></span>
+    <div class="header-actions">
+      <span id="connection" class="connection-status"><span class="status-dot"></span><span id="connection-label">Connecting...</span></span>
+      <button id="fullscreen-toggle" type="button" aria-describedby="fullscreen-status">Fullscreen</button>
+      <span id="fullscreen-status" role="status"></span>
+    </div>
   </header>
   <main>
     <section id="tidal-section" class="listen-screen app-page" data-page="listen">
@@ -103,8 +108,19 @@
           </div>
         </div>
         <details id="tidal-search" class="search-drawer">
-          <summary>Find music</summary>
+          <summary>Find and browse music</summary>
           <div class="search-content">
+            <section aria-labelledby="tidal-library-heading">
+              <h2 id="tidal-library-heading">Your Tidal library</h2>
+              <div class="search-kinds" role="group" aria-label="Browse library">
+                <button class="outline-button" type="button" data-library-kind="albums" aria-pressed="false">Albums</button>
+                <button class="outline-button" type="button" data-library-kind="artists" aria-pressed="false">Artists</button>
+                <button class="outline-button" type="button" data-library-kind="playlists" aria-pressed="false">Playlists</button>
+              </div>
+              <p id="tidal-library-status" role="status">Choose a collection to browse.</p>
+              <div id="tidal-library-results" class="track-results"></div>
+              <button id="tidal-library-more" class="outline-button" type="button" hidden>Load more</button>
+            </section>
             <form id="tidal-search-form">
               <label for="tidal-query">FIND MUSIC</label>
               <div class="search-row">
@@ -191,7 +207,10 @@
         </div>
         <button class="outline-button" type="button" data-view="listen">Back to player</button>
       </div>
-      <p id="album-view-status" role="status">Loading the speaker queue...</p>
+      <div class="album-view-queue-status">
+        <p id="album-view-status" role="status">Loading the speaker queue...</p>
+        <button id="swipe-queue-retry" class="outline-button" type="button" hidden>Retry queue</button>
+      </div>
       <p class="swipe-hint">Swipe left for next, right for previous.</p>
       <div class="album-view-grid" aria-label="Tracks in the speaker queue">
         <article class="album-view-track album-view-neighbor album-view-far" data-album-slot="far-previous" aria-hidden="true">
@@ -245,26 +264,68 @@
           <p class="album-view-album"></p>
         </article>
       </div>
-      <div class="playback-controls album-playback-controls" aria-label="Playback controls">
-        <button id="swipe-favorite" type="button" data-favorite-track="" aria-label="Add track to Tidal favorites" title="Add to favorites" aria-pressed="false" hidden>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 20.5s-8-4.9-8-11A4.5 4.5 0 0 1 12 6.8a4.5 4.5 0 0 1 8 2.7c0 6.1-8 11-8 11z"/>
-          </svg>
-        </button>
-        <button type="button" data-playback="previous" aria-label="Previous track" title="Previous track">⏮</button>
-        <button type="button" data-playback="play" aria-label="Play" title="Play" class="primary-control"><svg class="play-pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg></button>
-        <button type="button" data-playback="stop" aria-label="Stop" title="Stop">■</button>
-        <button type="button" data-playback="next" aria-label="Next track" title="Next track">⏭</button>
-        <button id="swipe-repeat" type="button" aria-label="Repeat song" title="Repeat song" aria-pressed="false" disabled>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3M11 10l1-1v6"/>
-          </svg>
-        </button>
+      <div class="album-view-controls">
+        <div class="track-progress">
+          <input id="swipe-progress" type="range" min="0" max="0" step="1000" value="0" aria-label="Track position" disabled>
+          <div class="track-time"><span id="swipe-elapsed">0:00</span><span id="swipe-duration">0:00</span></div>
+        </div>
+        <div class="playback-controls album-playback-controls" aria-label="Playback controls">
+          <button id="swipe-favorite" type="button" data-favorite-track="" aria-label="Add track to Tidal favorites" title="Add to favorites" aria-pressed="false" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20.5s-8-4.9-8-11A4.5 4.5 0 0 1 12 6.8a4.5 4.5 0 0 1 8 2.7c0 6.1-8 11-8 11z"/>
+            </svg>
+          </button>
+          <button type="button" data-playback="previous" aria-label="Previous track" title="Previous track">⏮</button>
+          <button type="button" data-playback="play" aria-label="Play" title="Play" class="primary-control"><svg class="play-pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg></button>
+          <button type="button" data-playback="stop" aria-label="Stop" title="Stop">■</button>
+          <button type="button" data-playback="next" aria-label="Next track" title="Next track">⏭</button>
+          <button id="swipe-repeat" type="button" aria-label="Repeat song" title="Repeat song" aria-pressed="false" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3M11 10l1-1v6"/>
+            </svg>
+          </button>
+        </div>
       </div>
       <p id="album-playback-status" role="status"></p>
     </section>
+    <section id="favorites-page" class="app-page" data-page="favorites" hidden>
+      <div class="system-page-content">
+        <div class="section-heading">
+          <p class="eyebrow">YOUR SHORTCUTS</p>
+          <h1>Favorites</h1>
+          <p>Quick access to saved music and favorite scenes.</p>
+        </div>
+        <button id="favorites-refresh" type="button" class="outline-button">Refresh favorites</button>
+        <section class="favorites-section" aria-labelledby="favorite-scenes-title">
+          <h2 id="favorite-scenes-title">Scenes</h2>
+          <p id="favorite-scenes-status" role="status"></p>
+          <div id="favorite-scenes" class="scene-list"></div>
+        </section>
+        <section class="favorites-section" aria-labelledby="favorite-albums-title">
+          <h2 id="favorite-albums-title">Saved albums</h2>
+          <p id="favorite-albums-status" role="status"></p>
+          <div id="favorite-albums" class="scene-list"></div>
+          <button type="button" class="outline-button" data-favorites-browse="albums">Browse all albums</button>
+        </section>
+        <section class="favorites-section" aria-labelledby="favorite-playlists-title">
+          <h2 id="favorite-playlists-title">Saved playlists</h2>
+          <p id="favorite-playlists-status" role="status"></p>
+          <div id="favorite-playlists" class="scene-list"></div>
+          <button type="button" class="outline-button" data-favorites-browse="playlists">Browse all playlists</button>
+        </section>
+      </div>
+    </section>
     <section id="system-page" class="app-page" data-page="system" hidden>
       <div class="system-page-content">
+        <section id="health-section" aria-labelledby="health-title">
+          <div class="section-heading">
+            <p class="eyebrow">CONNECTIONS</p>
+            <h1 id="health-title">System health</h1>
+            <p>Check your hub, speakers, Hue bridge, and Tidal account.</p>
+          </div>
+          <button id="health-refresh" type="button" class="outline-button">Check connections</button>
+          <div id="health-results" class="scene-list" aria-live="polite"></div>
+        </section>
         <section id="speakers-section" aria-labelledby="speakers-title">
           <div class="section-heading">
             <p class="eyebrow">YOUR SYSTEM</p>
@@ -273,6 +334,31 @@
           </div>
           <p id="system-status" class="page-status" role="status"></p>
           <div id="speakers" class="speaker-grid"></div>
+        </section>
+        <section id="music-sleep-section" aria-labelledby="music-sleep-title">
+          <div class="section-heading">
+            <p class="eyebrow">LISTENING TIMER</p>
+            <h2 id="music-sleep-title">Sleep timer</h2>
+            <p>Fade the speaker during the last minute, stop playback, then restore its volume.</p>
+          </div>
+          <form id="music-sleep-form" class="scene-form">
+            <label for="music-sleep-speaker">Speaker</label>
+            <select id="music-sleep-speaker"></select>
+            <label for="music-sleep-minutes">Stop after</label>
+            <select id="music-sleep-minutes">
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="45">45 minutes</option>
+              <option value="60">1 hour</option>
+              <option value="90">90 minutes</option>
+              <option value="120">2 hours</option>
+            </select>
+            <div class="scene-toolbar">
+              <button type="submit" class="outline-button">Set timer</button>
+              <button id="music-sleep-cancel" type="button" class="outline-button" disabled>Cancel timer</button>
+            </div>
+            <p id="music-sleep-status" role="status">Choose an online speaker.</p>
+          </form>
         </section>
         <section id="control-access-section" aria-labelledby="control-access-title">
           <div class="section-heading">
@@ -288,6 +374,18 @@
             </div>
             <p id="hub-token-status" role="status">Enter BEO_API_TOKEN from hub/.env to verify and enable controls.</p>
           </form>
+        </section>
+        <section id="display-sleep-section" aria-labelledby="display-sleep-title">
+          <div class="section-heading">
+            <p class="eyebrow">WALL DISPLAY</p>
+            <h2 id="display-sleep-title">Display sleep</h2>
+            <p>After 5 minutes of inactivity, show a dim now-playing screen. Tap to wake.</p>
+          </div>
+          <label class="display-sleep-setting">
+            <input id="display-sleep-enabled" type="checkbox">
+            Enable on this browser
+          </label>
+          <p id="display-sleep-status" role="status"></p>
         </section>
         <section id="discovery-section" aria-labelledby="discovery-title">
           <div class="section-heading">
@@ -328,6 +426,29 @@
             <label>Scene name <input name="name" maxlength="100" required></label>
             <p>Leave volume or source blank to leave that setting unchanged.</p>
             <div id="scene-actions"></div>
+            <label>Hue scene
+              <select name="hue_scene_id"><option value="">Leave lights unchanged</option></select>
+            </label>
+            <p id="scene-hue-status" role="status"></p>
+            <label>Music
+              <select name="music_kind">
+                <option value="">Leave music unchanged</option>
+                <option value="albums">Play an album</option>
+                <option value="playlists">Play a playlist</option>
+              </select>
+            </label>
+            <div id="scene-music-options" hidden>
+              <label>Play on <select name="music_speaker_id"></select></label>
+              <label>Find music <input name="music_query" type="search" maxlength="200" placeholder="Search Tidal"></label>
+              <div class="scene-toolbar">
+                <button type="button" class="outline-button" id="scene-music-search">Search</button>
+                <button type="button" class="outline-button" id="scene-music-library">Saved library</button>
+              </div>
+              <label>Album or playlist <select name="music_collection_id"><option value="">Choose music</option></select></label>
+              <button type="button" class="outline-button" id="scene-music-more" hidden>Load more</button>
+              <p id="scene-music-status" role="status"></p>
+              <p>Applying this scene replaces the selected speaker's queue.</p>
+            </div>
             <div class="scene-toolbar">
               <button type="button" class="outline-button" id="scene-add-action">Add speaker</button>
               <button type="submit" class="outline-button">Save scene</button>
@@ -408,12 +529,20 @@
       </div>
     </section>
   </main>
+  <dialog id="display-sleep-screen" aria-label="Display sleep">
+    <button id="display-sleep-wake" type="button" aria-label="Wake display">
+      <img id="display-sleep-artwork" alt="" hidden>
+      <span id="display-sleep-title-text">Nothing playing</span>
+      <span id="display-sleep-artist"></span>
+      <span class="display-sleep-hint">Tap to wake</span>
+    </button>
+  </dialog>
   <footer class="site-footer">
     <span class="wordmark">Vivaldi</span>
     <span>Independent local audio control</span>
   </footer>
-  <script src="/static/app.js?v=play-together-1"></script>
-  <script src="/static/scenes.js?v=1"></script>
+  <script src="/static/app.js?v=restore-1"></script>
+  <script src="/static/scenes.js?v=5"></script>
   <script src="/static/hue.js?v=6"></script>
   <script src="/static/tidal-core.js?v=1"></script>
   <script src="/static/tidal-playback.js?v=1"></script>
@@ -423,6 +552,9 @@
   <script src="/static/tidal-collections.js?v=1"></script>
   <script src="/static/tidal-actions.js?v=1"></script>
   <script src="/static/tidal-commands.js?v=1"></script>
+  <script src="/static/dashboard.js?v=2"></script>
+  <script src="/static/sleep.js?v=1"></script>
+  <script src="/static/fullscreen.js?v=1"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js", {scope: "/"}).catch(() => {}));

@@ -217,6 +217,13 @@ def create_tidal_routes(
     async def get_tidal_playlists():
         return {"playlists": await account_action(tidal.list_playlists())}
 
+    @router.get("/tidal/library/{kind}")
+    async def get_tidal_library(
+        kind: Literal["albums", "artists", "playlists"],
+        cursor: Annotated[str | None, Query(min_length=1, max_length=4096)] = None,
+    ):
+        return await account_action(tidal.library_page(kind, cursor))
+
     @router.post("/tidal/playlists", dependencies=[Depends(require_token)])
     async def create_tidal_playlist(
         request: PlaylistRequest,

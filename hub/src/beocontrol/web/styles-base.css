@@ -135,6 +135,45 @@ label {
   letter-spacing: 0.08em;
 }
 
+.header-actions {
+  position: relative;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+#fullscreen-toggle {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+#fullscreen-toggle:disabled {
+  cursor: not-allowed;
+}
+
+#fullscreen-status:not(:empty) {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 1;
+  width: max-content;
+  max-width: min(280px, 80vw);
+  padding: 8px;
+  background: #222;
+  color: #fff;
+  font-size: 12px;
+}
+
 .status-dot {
   width: 7px;
   height: 7px;

@@ -1,28 +1,33 @@
 body[data-view="system"] .site-header .wordmark,
+body[data-view="favorites"] .site-header .wordmark,
 body[data-view="scenes"] .site-header .wordmark,
 body[data-view="lights"] .site-header .wordmark {
   color: var(--ink);
 }
 
 body[data-view="system"] .site-header nav a,
+body[data-view="favorites"] .site-header nav a,
 body[data-view="scenes"] .site-header nav a,
 body[data-view="lights"] .site-header nav a {
   color: var(--ink);
 }
 
 body[data-view="system"] .site-header nav a:hover,
+body[data-view="favorites"] .site-header nav a:hover,
 body[data-view="scenes"] .site-header nav a:hover,
 body[data-view="lights"] .site-header nav a:hover {
   color: var(--accent);
 }
 
 body[data-view="system"] .site-header .connection-status,
+body[data-view="favorites"] .site-header .connection-status,
 body[data-view="scenes"] .site-header .connection-status,
 body[data-view="lights"] .site-header .connection-status {
   color: var(--muted);
 }
 
 .app-page[data-page="system"],
+.app-page[data-page="favorites"],
 .app-page[data-page="scenes"],
 .app-page[data-page="lights"] {
   min-height: 100svh;
@@ -34,6 +39,28 @@ body[data-view="lights"] .site-header .connection-status {
 .system-page-content {
   width: min(100%, 1120px);
   margin: 0 auto;
+}
+
+#health-section,
+#music-sleep-section,
+.favorites-section {
+  margin-bottom: 48px;
+}
+
+#health-results {
+  margin-top: 20px;
+}
+
+#health-results .card p {
+  margin: 8px 0 0;
+}
+
+.favorites-section {
+  margin-top: 40px;
+}
+
+.favorites-section .scene-list {
+  margin-bottom: 16px;
 }
 
 #speakers-section,
@@ -314,6 +341,77 @@ body[data-view="lights"] .site-header .connection-status {
   margin-bottom: 24px;
 }
 
+#display-sleep-section {
+  margin-top: 40px;
+}
+
+.display-sleep-setting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.display-sleep-setting input {
+  width: 20px;
+  height: 20px;
+}
+
+#display-sleep-screen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #080808;
+  color: #bcbcbc;
+}
+
+#display-sleep-screen::backdrop {
+  background: #080808;
+}
+
+#display-sleep-wake {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 32px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+#display-sleep-artwork:not([hidden]) {
+  width: min(35vw, 35vh, 240px);
+  aspect-ratio: 1;
+  object-fit: cover;
+  opacity: 0.3;
+}
+
+#display-sleep-title-text {
+  max-width: 90%;
+  font-size: clamp(20px, 3vw, 32px);
+}
+
+#display-sleep-artist,
+.display-sleep-hint {
+  color: #858585;
+}
+
+.display-sleep-hint {
+  margin-top: 18px;
+  font-size: 13px;
+}
+
 #discovery-title {
   font-size: clamp(30px, 4vw, 42px);
 }
@@ -568,7 +666,7 @@ body[data-view="lights"] .site-header .connection-status {
     padding: 0 0 14px;
   }
 
-  .connection-status {
+  .header-actions {
     grid-column: 2;
     grid-row: 1;
   }
@@ -607,7 +705,7 @@ body[data-view="lights"] .site-header .connection-status {
   }
 
   .site-header nav {
-    gap: 20px;
+    gap: clamp(8px, 3vw, 20px);
   }
 
   .site-header nav a {

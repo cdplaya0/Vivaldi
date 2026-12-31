@@ -62,6 +62,11 @@ async function sendPlaybackCommand(command) {
   }
 }
 
+if (document.body.dataset.view === "swipe-mode") {
+  showSwipeChrome();
+  resetSwipeVisuals();
+  loadAlbumView();
+}
 initializeTidal();
 window.setInterval(() => {
   loadNowPlaying();

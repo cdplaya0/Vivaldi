@@ -109,6 +109,43 @@ affiliation.
 BeoSupreme is a proprietary brand typeface and is not bundled here. The apps
 use platform/system typography instead.
 
+For a wall-mounted display, enable **System → Display sleep** on that browser.
+After five minutes without interaction, a dim now-playing screen appears; tap
+it to wake. Music and lights continue unchanged. This only darkens the app:
+device brightness and the operating system's screen timeout remain separate.
+The preference is stored on the device and is off by default.
+Use **Fullscreen** in the header to enter or exit browser fullscreen. Browser
+support and permission are required, and fullscreen must be entered manually
+again after reopening the page.
+
+## Sleep timer, favorites, and health
+
+On **System → Sleep timer**, choose a speaker and duration. The hub gradually
+reduces its volume during the last minute, stops playback, then restores the
+volume from the start of the fade. A timer continues after the browser closes,
+but is not persisted across hub restarts. Cancelling during the fade restores
+the volume; if the volume is changed during the fade, the timer stops without
+overwriting the new setting. An unexpected hub or speaker outage during a fade
+may prevent volume restoration. Errors appear in the timer status. A hub
+control token is required to set or cancel timers.
+
+On **Scenes**, mark scenes as favorites; their selections are saved on the hub.
+Edit a scene to optionally include a Hue scene from the connected bridge. Speaker
+actions and the Hue scene are applied independently, and any failures are
+reported separately. Hue-only scenes are supported. If music-to-light sync is
+enabled, it may subsequently change the lights again.
+Scenes can also start a Tidal album or playlist on a chosen speaker. Select from
+your saved library or search Tidal. Applying the scene replaces that speaker's
+queue with up to 100 tracks; the tracks are fetched before the queue is cleared.
+Music failures are reported separately from speaker and Hue actions.
+The **Favorites** page provides one-touch scene actions and shortcuts to saved
+Tidal albums and playlists. The first page is shown; use Browse all for the
+complete paginated library.
+
+**System → System health** checks speaker availability, Hue bridge access, and
+Tidal library access when configured. It reports connection or permission
+problems with suggested next steps.
+
 ## Hardware verification
 
 From the project root:
@@ -142,7 +179,9 @@ Tidal access and refresh tokens are stored locally in the gitignored
 Search and select a track, then use the play controls and artwork panel. Choose
 Albums or Playlists in the search drawer to find those too; Play starts the
 first track and queues the rest (up to 100 tracks), while Queue appends all of
-them. The
+them. **Find and browse music** also shows saved albums, artists, and playlists
+from your Tidal library, with more results available via **Load more**.
+The
 speaker-side queue/play command support uses Mozart's Tidal source.
 Select an artist or album name in Now Playing or search results to view available
 Tidal information. Artist biographies are not available through this API.
@@ -158,7 +197,10 @@ entry is a Tidal track and the queue was read completely; the hub does this by
 rebuilding the speaker's Tidal queue, as the speaker has no per-item edit call.
 **Swipe mode** shows the current track and neighboring queue entries with artwork.
 Swipe left to play the next track or right to play the previous track. Shuffle
-and repeat can change the actual playback order.
+and repeat can change the actual playback order. Tap the screen to reveal
+playback controls and the seek bar; seeking requires the hub control token.
+If the queue position is unknown or the queue cannot be loaded, Swipe mode
+explains the problem and offers a retry.
 
 To save tracks to your Tidal collection or create and add tracks to playlists,
 reconnect Tidal when prompted so the account can grant collection and playlist

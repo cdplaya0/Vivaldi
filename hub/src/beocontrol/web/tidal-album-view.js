@@ -74,6 +74,7 @@ async function fetchAlbumView(speaker) {
     albumViewTrackKey = "";
     albumViewLoaded = false;
     albumQueue = null;
+    swipeQueueRetry.hidden = true;
     renderAlbumSlot("far-previous", null, "");
     renderAlbumSlot("far-next", null, "");
     renderAlbumSlot("previous", null, "No previous track");
@@ -88,9 +89,11 @@ async function fetchAlbumView(speaker) {
     : "";
   if (!speaker) {
     albumViewStatus.textContent = "Choose an online speaker in the player.";
+    swipeQueueRetry.hidden = true;
     return false;
   }
   if (!albumViewLoaded) albumViewStatus.textContent = "Loading the speaker queue...";
+  swipeQueueRetry.hidden = true;
   try {
     const state = await tidalApi(`/speakers/${encodeURIComponent(speaker)}/playback/queue/context`);
         if (swipeSlide) await swipeSlide;
@@ -116,16 +119,19 @@ async function fetchAlbumView(speaker) {
     };
     renderAlbumQueue(albumQueue);
     const notes = [];
-    if (state.current && !state.position_known) {
-      notes.push("The current position in the speaker queue is unavailable.");
+    if (!state.position_known) {
+      notes.push(state.current
+        ? "Can't locate the current track in the speaker queue. Try playing an album or playlist, then retry."
+        : "No current track was reported. Start playback, then retry.");
     }
     if (state.shuffle === true) notes.push("Shuffle is on; playback order may differ.");
     if (state.repeat === "track") notes.push("Repeat song is on; this track will repeat.");
     if (state.repeat === "all" && state.shuffle === true) {
       notes.push("Repeat all is on; playback may wrap around the queue.");
     }
-    if (state.truncated) notes.push("The speaker queue may be incomplete.");
+    if (state.truncated) notes.push("The speaker queue may be incomplete; some neighbors may be unavailable.");
     albumViewStatus.textContent = notes.join(" ");
+    swipeQueueRetry.hidden = state.position_known && !state.truncated;
     return true;
   } catch (error) {
     if (generation !== albumViewGeneration || speaker !== speakerSelect.value ||
@@ -138,9 +144,12 @@ async function fetchAlbumView(speaker) {
     renderAlbumSlot("current", null, "Playback unavailable");
     renderAlbumSlot("next", null, "Next unavailable");
     albumViewStatus.textContent = `Could not load Swipe mode: ${error.message}`;
+    swipeQueueRetry.hidden = false;
     return false;
   }
 }
+
+swipeQueueRetry.addEventListener("click", () => loadAlbumView({force: true}));
 
 let swipeChromeTimer = 0;
 
@@ -161,6 +170,12 @@ window.addEventListener("view-changed", () => {
   swipeStart = null;
   resetSwipeVisuals();
   if (document.body.dataset.view === "swipe-mode") loadAlbumView();
+});
+
+window.addEventListener("resize", () => {
+  if (document.body.dataset.view === "swipe-mode" && !swipeStart && !swipeSlide) {
+    applyCarousel();
+  }
 });
 
 const swipeSlots = {

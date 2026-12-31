@@ -421,6 +421,46 @@ async def test_track_details_requests_album_and_artist_resources(tmp_path: Path)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "resource", "include"),
+    [
+        ("albums", "userCollectionAlbums", "items,items.coverArt,items.artists"),
+        ("artists", "userCollectionArtists", "items,items.profileArt"),
+        ("playlists", "userCollectionPlaylists", "items,items.coverArt"),
+    ],
+)
+async def test_library_page_resolves_items_and_next_cursor(
+    tmp_path: Path, kind: str, resource: str, include: str
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "data": [{"type": kind, "id": "1"}],
+                "included": [{"type": kind, "id": "1", "attributes": {"name": "Saved"}}],
+                "links": {"next": "https://example.invalid/path?page%5Bcursor%5D=next%2Bpage"},
+            },
+        )
+
+    token_file = tmp_path / "auth.json"
+    token_file.write_text(
+        json.dumps({"access_token": "access", "expires_at": time.time() + 3600}),
+        encoding="utf-8",
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        service = TidalService("client-id", "US", token_file, client)
+        page = await service.library_page(kind, "previous+page")
+    assert requests[0].url.path == f"/v2/{resource}/me/relationships/items"
+    assert requests[0].url.params["include"] == include
+    assert requests[0].url.params["page[cursor]"] == "previous+page"
+    assert page["items"][0]["title"] == "Saved"
+    assert page["next_cursor"] == "next+page"
+
+
+@pytest.mark.asyncio
 async def test_tidal_oauth_pkce_exchange_and_search(tmp_path: Path) -> None:
     requests: list[httpx.Request] = []
 
