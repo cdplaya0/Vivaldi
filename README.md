@@ -348,4 +348,12 @@ From the project root:
 cd hub
 python -m pytest
 python -m ruff check src tests scripts
+node --test "tests/web/*.test.js"
 ```
+
+The web tests need Node 22. `tests/web/contrast.test.js` opens every page and its sheets in
+headless Chrome at phone (390 px) and desktop (1440 px) widths over a stand-in hub, and fails when
+the text of any picker, its open list or any text field reads below 4.5:1 against its background.
+It also fails when a new field is on no view it opens; add the step that shows it to `VIEWS`.
+It uses the installed Chrome, or the one `CHROME_PATH` names, and is skipped outside CI when there
+is none.
