@@ -13,6 +13,8 @@ from .api.routes_tidal import create_tidal_routes
 from .bpm import BpmLookup
 from .config import get_settings
 from .hue import HueService
+from .scenes.apply import run_scene
+from .scenes.schedule import SceneScheduler
 from .scenes.store import SceneStore
 from .sleep_timer import SleepTimer
 from .speakers import SpeakerManager
@@ -35,12 +37,20 @@ hue = HueService(
     bpm_lookup=BpmLookup(tidal.track_isrc, settings.bpm_file),
 )
 sleep_timers = SleepTimer()
+scheduler = SceneScheduler(
+    store,
+    lambda scene: run_scene(
+        scene, manager.get, manager.apply_grouping, hue, tidal, keep_playing_music=True
+    ),
+)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     hue.start()
+    scheduler.start()
     yield
+    await scheduler.close()
     await sleep_timers.close()
     await hue.close()
     await tidal.close()
@@ -49,7 +59,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Vivaldi", version="0.1.0", lifespan=lifespan)
 app.include_router(create_speaker_routes(manager, settings.api_token))
 app.include_router(create_sleep_timer_routes(sleep_timers, manager, settings.api_token))
-app.include_router(create_scene_routes(store, manager, settings.api_token, hue, tidal))
+app.include_router(create_scene_routes(store, manager, settings.api_token, hue, tidal, scheduler))
 app.include_router(create_tidal_routes(tidal, manager, settings.api_token))
 app.include_router(create_hue_routes(hue, settings.api_token))
 

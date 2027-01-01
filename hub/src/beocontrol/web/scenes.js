@@ -5,6 +5,8 @@ const sceneGrid = document.querySelector("#scenes");
 let savedScenes = [];
 let sceneSpeakers = [];
 let sceneHue = {paired: false, scenes: []};
+let sceneScheduledRuns = {};
+const SCENE_MAX_SCHEDULES = 4;
 let editor = null;
 let sceneHueGeneration = 0;
 let sceneMusicGeneration = 0;
@@ -37,7 +39,13 @@ function sceneSpeakerName(speakerId) {
   return speaker?.name || speakerId;
 }
 
-function sceneFacts(scene, hue = sceneHue) {
+// Card line such as "Weekdays 7:00 AM"; describeHueDays and formatHueTime come from hue.js.
+function sceneScheduleLine(schedules) {
+  return schedules.filter(item => item.enabled !== false)
+    .map(item => `${describeHueDays(item.days)} ${formatHueTime(item.time)}`).join(", ");
+}
+
+function sceneFacts(scene, hue = sceneHue, lastRun = null) {
   const facts = [];
   if (scene.hue_scene_id) {
     const found = hue.scenes.find(item => item.id === scene.hue_scene_id);
@@ -58,13 +66,20 @@ function sceneFacts(scene, hue = sceneHue) {
       }).join(", ")
     });
   }
+  const schedule = sceneScheduleLine(scene.schedules || []);
+  if (schedule) facts.push({kind: "schedule", text: schedule});
+  if (lastRun?.status === "error") {
+    const outcome = lastRun.results?.length ? describeSceneOutcome(lastRun.results) : null;
+    facts.push({kind: "schedule-error",
+      text: `Scheduled run failed: ${outcome?.text || lastRun.message || "something went wrong"}`});
+  }
   return facts;
 }
 
 // The apply endpoint answers 200 with one result per part; say what went wrong in plain words.
 function describeSceneOutcome(results, nameOf = sceneSpeakerName) {
   if (!results.length) return {ok: false, text: "Nothing to start: this scene has no lights, music or speakers."};
-  const problems = results.filter(result => result.status !== "ok").map(result => {
+  const problems = results.filter(result => !["ok", "skipped"].includes(result.status)).map(result => {
     const who = result.hue_scene_id ? "The lights"
       : result.music_speaker_id ? nameOf(result.music_speaker_id) : nameOf(result.speaker_id);
     if (result.status === "offline") return `${who} is offline`;
@@ -89,11 +104,15 @@ function buildScenePayload(state, name, now = new Date().toISOString()) {
   if (!included.length && !state.hueSceneId && !music) {
     return {error: "Choose lights, music or a speaker for this scene."};
   }
+  const schedules = (state.schedules || []).map(item => ({
+    time: item.time, days: [...item.days].sort(), enabled: item.enabled !== false}));
+  if (schedules.some(item => !item.time)) return {error: "Enter a time for each scheduled start."};
+  if (schedules.some(item => !item.days.length)) return {error: "Choose at least one day for each scheduled start."};
   const actions = included.map(row => ({...row.original, speaker_id: row.speaker_id, volume: row.volume}));
   return {
     id,
     scene: {...state.scene, id, name: trimmed, created_at: state.scene?.created_at || now, updated_at: now,
-      actions, hue_scene_id: state.hueSceneId || null, music}
+      actions, hue_scene_id: state.hueSceneId || null, music, schedules}
   };
 }
 
@@ -132,7 +151,7 @@ function renderScenes() {
             </div>
           </div>
         </header>
-        <ul class="scene-facts">${sceneFacts(scene).map(renderFact).join("")}</ul>
+        <ul class="scene-facts">${sceneFacts(scene, sceneHue, sceneScheduledRuns[scene.id]).map(renderFact).join("")}</ul>
         <footer class="scene-card-foot">
           <button type="button" class="start-button" data-apply="${id}">Start</button>
           <p class="scene-result" data-scene-result role="status"></p>
@@ -142,8 +161,10 @@ function renderScenes() {
 }
 
 async function loadSceneContext() {
-  const [speakers, hue] = await Promise.allSettled([api("/speakers"), loadHueScenes()]);
+  const [speakers, hue, runs] = await Promise.allSettled(
+    [api("/speakers"), loadHueScenes(), api("/scenes/scheduled-runs")]);
   if (speakers.status === "fulfilled") sceneSpeakers = speakers.value;
+  if (runs.status === "fulfilled") sceneScheduledRuns = runs.value;
   if (hue.status === "fulfilled") sceneHue = hue.value;
 }
 
@@ -264,6 +285,24 @@ function renderSceneSpeakerRows() {
     `<option value="${escapeMarkup(speaker.speaker_id)}">${escapeMarkup(speaker.name || speaker.speaker_id)}</option>`).join("");
 }
 
+function renderSceneSchedules() {
+  const rows = editor.schedules.map((item, index) => `
+    <div class="schedule-row" data-schedule-row="${index}">
+      <p class="schedule-sentence">${escapeMarkup(describeHueDays(item.days))} at ${escapeMarkup(formatHueTime(item.time))}</p>
+      <label class="schedule-time">Time
+        <input type="time" data-schedule-time value="${escapeMarkup(item.time)}" required></label>
+      <div class="chips schedule-days" role="group" aria-label="Days">
+        ${HUE_DAY_LABELS.map((label, day) => `
+          <button type="button" class="chip" data-schedule-day="${day}"
+            aria-pressed="${item.days.includes(day) ? "true" : "false"}">${label}</button>`).join("")}
+      </div>
+      <button type="button" class="text-button is-danger" data-schedule-remove>Remove</button>
+    </div>`).join("");
+  document.querySelector("#scene-schedule-rows").innerHTML = rows
+    || `<p class="sheet-hint">Not scheduled. Start it with the button on its card.</p>`;
+  document.querySelector("#scene-schedule-add").hidden = editor.schedules.length >= SCENE_MAX_SCHEDULES;
+}
+
 function sceneEditorRows(scene) {
   const rows = sceneSpeakers.map(speaker => {
     const action = scene?.actions.find(item => item.speaker_id === speaker.speaker_id);
@@ -293,7 +332,8 @@ async function openSceneEditor(scene = null) {
   }
   editor = {
     scene, hueSceneId: scene?.hue_scene_id || "", rows: sceneEditorRows(scene),
-    music: scene?.music ? {...scene.music} : null
+    music: scene?.music ? {...scene.music} : null,
+    schedules: (scene?.schedules || []).map(item => ({...item, days: [...item.days]}))
   };
   document.querySelector("#scene-editor-title").textContent = scene ? "Edit scene" : "New scene";
   sceneEditorStatus.textContent = "";
@@ -302,6 +342,7 @@ async function openSceneEditor(scene = null) {
   renderSceneHueChips();
   renderSceneMusicChoice();
   renderSceneSpeakerRows();
+  renderSceneSchedules();
   if (!sceneSheet.open) sceneSheet.showModal();
   sceneSheet.scrollTop = 0;
   loadSceneHueChips();
@@ -452,6 +493,35 @@ document.querySelector("#scene-speaker-rows").addEventListener("input", event =>
     row.volume = Number(slider.value);
     rowElement.querySelector("output").textContent = `${row.volume}%`;
   }
+});
+
+const sceneScheduleRows = document.querySelector("#scene-schedule-rows");
+document.querySelector("#scene-schedule-add").addEventListener("click", () => {
+  if (editor.schedules.length >= SCENE_MAX_SCHEDULES) return;
+  editor.schedules.push({time: "07:00", days: [0, 1, 2, 3, 4], enabled: true});
+  renderSceneSchedules();
+});
+sceneScheduleRows.addEventListener("click", event => {
+  const rowElement = event.target.closest("[data-schedule-row]");
+  if (!rowElement) return;
+  const index = Number(rowElement.dataset.scheduleRow);
+  const item = editor.schedules[index];
+  const day = event.target.closest("[data-schedule-day]");
+  if (day) {
+    const value = Number(day.dataset.scheduleDay);
+    item.days = item.days.includes(value) ? item.days.filter(other => other !== value) : [...item.days, value].sort();
+  } else if (event.target.closest("[data-schedule-remove]")) {
+    editor.schedules.splice(index, 1);
+  } else {
+    return;
+  }
+  renderSceneSchedules();
+});
+sceneScheduleRows.addEventListener("change", event => {
+  const rowElement = event.target.closest("[data-schedule-row]");
+  if (!rowElement || !event.target.matches("[data-schedule-time]")) return;
+  editor.schedules[Number(rowElement.dataset.scheduleRow)].time = event.target.value;
+  renderSceneSchedules();
 });
 
 document.querySelector("#scene-capture").addEventListener("click", async event => {

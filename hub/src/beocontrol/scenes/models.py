@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class SoundSettings(BaseModel):
@@ -34,6 +34,20 @@ class SceneMusic(BaseModel):
     title: str = Field(min_length=1, max_length=250)
 
 
+class SceneSchedule(BaseModel):
+    time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    # 0 is Monday, matching datetime.weekday() and the Lights automations.
+    days: list[int] = Field(min_length=1, max_length=7)
+    enabled: bool = True
+
+    @field_validator("days")
+    @classmethod
+    def _days_are_weekdays(cls, days: list[int]) -> list[int]:
+        if any(day < 0 or day > 6 for day in days):
+            raise ValueError("Days must be 0 (Monday) to 6 (Sunday)")
+        return sorted(set(days))
+
+
 class Scene(BaseModel):
     id: str = Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
     name: str = Field(min_length=1, max_length=100)
@@ -43,6 +57,7 @@ class Scene(BaseModel):
     hue_scene_id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9-]+$")
     music: SceneMusic | None = None
     actions: list[SceneAction] = Field(default_factory=list)
+    schedules: list[SceneSchedule] = Field(default_factory=list, max_length=4)
 
 
 class SceneFile(BaseModel):
@@ -65,5 +80,5 @@ class HueSceneApplyResult(BaseModel):
 
 class SceneMusicApplyResult(BaseModel):
     music_speaker_id: str
-    status: Literal["ok", "offline", "error"]
+    status: Literal["ok", "offline", "error", "skipped"]
     message: str | None = None

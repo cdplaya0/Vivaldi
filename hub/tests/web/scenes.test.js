@@ -120,3 +120,28 @@ test("API error text shows only its detail sentence", () => {
   assert.equal(run(`plainError(new Error('{"detail":"Scene already exists"}'))`), "Scene already exists");
   assert.equal(run(`plainError(new Error("offline"))`), "offline");
 });
+
+// Source: VIVA-49 scene schedules (card line "Weekdays 7:00 AM", Schedule rows saved with the scene).
+const hueSource = fs.readFileSync(
+  path.join(__dirname, "..", "..", "src", "beocontrol", "web", "hue.js"), "utf8");
+for (const piece of [/const HUE_DAY_LABELS = .*;/, /function formatHueTime[\s\S]*?\r?\n}\r?\n/, /function describeHueDays[\s\S]*?\r?\n}\r?\n/]) {
+  run(hueSource.match(piece)[0].replace(/^const /, "var "));
+}
+const weekdays = {time: "07:00", days: [0, 1, 2, 3, 4], enabled: true};
+
+test("the card reads the schedule as Weekdays 7:00 AM and shows a failed scheduled run", () => {
+  const scene = {...dinner, hue_scene_id: null, music: null, actions: [], schedules: [weekdays]};
+  const facts = lastRun => JSON.parse(JSON.stringify(run(
+    `sceneFacts(${JSON.stringify(scene)}, {paired: false, scenes: []}, ${JSON.stringify(lastRun)})`)));
+  assert.deepEqual(facts(null).map(fact => fact.text), ["Weekdays 7:00 AM"]);
+  const failed = facts({status: "error", results: [{hue_scene_id: "hs", status: "error", message: "bridge busy"}]});
+  assert.equal(failed[1].text, "Scheduled run failed: The lights failed: bridge busy");
+  assert.deepEqual(facts({status: "ok", results: []}).length, 1);
+});
+
+test("saving keeps the schedule times and refuses a time with no day", () => {
+  const state = {scene: null, hueSceneId: "hs-1", music: null, rows: [], schedules: [weekdays]};
+  assert.deepEqual(build(state, "Wake").scene.schedules, [weekdays]);
+  const noDay = {...state, schedules: [{time: "07:00", days: [], enabled: true}]};
+  assert.match(build(noDay, "Wake").error, /at least one day/);
+});

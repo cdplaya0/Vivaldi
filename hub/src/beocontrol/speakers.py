@@ -131,6 +131,12 @@ class MozartSpeaker:
             self.status.online = False
         return self.status
 
+    async def is_playing(self) -> bool:
+        product = await self.client.get_product_state(_request_timeout=STATUS_REQUEST_TIMEOUT_SECONDS)
+        playback = getattr(product, "playback", None)
+        state = getattr(playback, "state", None)
+        return getattr(state, "value", None) == "started"
+
     async def set_volume(self, volume: int) -> None:
         await self.client.set_current_volume_level(VolumeLevel(level=volume))
         self.status.volume = volume
