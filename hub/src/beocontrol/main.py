@@ -13,7 +13,8 @@ from .api.routes_tidal import create_tidal_routes
 from .bpm import BpmLookup
 from .config import get_settings
 from .hue import HueService
-from .scenes.apply import run_scene
+from .scenes.apply import SceneResult, run_scene
+from .scenes.models import Scene
 from .scenes.schedule import SceneScheduler
 from .scenes.store import SceneStore
 from .sleep_timer import SleepTimer
@@ -25,6 +26,7 @@ store = SceneStore(settings.scenes_file)
 manager = SpeakerManager(
     settings.speaker_hosts,
     settings.speakers_file,
+    settings.groups_file,
 )
 tidal = TidalService(
     settings.tidal_client_id,
@@ -33,21 +35,28 @@ tidal = TidalService(
 )
 hue = HueService(
     settings.hue_file,
-    manager.get,
+    manager.resolve,
     bpm_lookup=BpmLookup(tidal.track_isrc, settings.bpm_file),
 )
 sleep_timers = SleepTimer()
-scheduler = SceneScheduler(
-    store,
-    lambda scene: run_scene(
-        scene, manager.get, manager.apply_grouping, hue, tidal, keep_playing_music=True
-    ),
-)
+
+
+async def run_scheduled_scene(scene: Scene) -> list[SceneResult]:
+    # resolve, not get: a scene saved on Bedroom L before the pair must run on the pair.
+    return await run_scene(
+        scene, manager.resolve, manager.apply_grouping, hue, tidal, keep_playing_music=True
+    )
+
+
+scheduler = SceneScheduler(store, run_scheduled_scene)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     hue.start()
+    # Pairs by saved name even for a speaker that is off; only a Play together choice that
+    # names an unreachable speaker waits for the next start.
+    await manager.set_up_groups()
     scheduler.start()
     yield
     await scheduler.close()

@@ -10,6 +10,9 @@ const vm = require("node:vm");
 const source = fs.readFileSync(
   path.join(__dirname, "..", "..", "src", "beocontrol", "web", "scenes.js"), "utf8");
 
+const pairsSource = fs.readFileSync(
+  path.join(__dirname, "..", "..", "src", "beocontrol", "web", "speaker-pairs.js"), "utf8");
+
 function load() {
   const stub = () => ({
     addEventListener() {}, querySelectorAll: () => [], querySelector: () => stub(),
@@ -20,6 +23,7 @@ function load() {
     api: async () => [], escapeMarkup: String, scenesStatus: stub(),
     URLSearchParams, encodeURIComponent, clearTimeout, setTimeout,
   });
+  vm.runInContext(pairsSource, context);
   vm.runInContext(source, context);
   return code => vm.runInContext(code, context);
 }
@@ -144,4 +148,20 @@ test("saving keeps the schedule times and refuses a time with no day", () => {
   assert.deepEqual(build(state, "Wake").scene.schedules, [weekdays]);
   const noDay = {...state, schedules: [{time: "07:00", days: []}]};
   assert.match(build(noDay, "Wake").error, /at least one day/);
+});
+
+test("a scene saved on one speaker of a pair shows the pair's name and one included row", () => {
+  run(`sceneSpeakers = [
+    {speaker_id: "group-1", kind: "pair", name: "Bedroom", online: true,
+     members: [{speaker_id: "speaker-1"}, {speaker_id: "speaker-2"}]},
+    {speaker_id: "group-2", kind: "group", name: "Upstairs", online: true,
+     members: [{speaker_id: "speaker-3"}]},
+    {speaker_id: "speaker-3", kind: "speaker", name: "Den", online: true}]`);
+  const saved = {actions: [{speaker_id: "speaker-1", volume: 30}, {speaker_id: "speaker-3", volume: 10}], music: null};
+
+  assert.equal(run('sceneSpeakerName("speaker-2")'), "Bedroom");
+  const rows = JSON.parse(JSON.stringify(run(`sceneEditorRows(${JSON.stringify(saved)})`)));
+  // Speaker 3 is in a room group but listed on its own: only its own row is ticked.
+  assert.deepEqual(rows.map(row => [row.speaker_id, row.name, row.included, row.volume]),
+    [["group-1", "Bedroom", true, 30], ["group-2", "Upstairs", false, null], ["speaker-3", "Den", true, 10]]);
 });

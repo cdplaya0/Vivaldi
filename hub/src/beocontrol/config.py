@@ -16,6 +16,7 @@ class Settings:
     tidal_country_code: str
     tidal_auth_file: Path
     speakers_file: Path
+    groups_file: Path
     hue_file: Path
     bpm_file: Path
 
@@ -42,6 +43,7 @@ def get_settings() -> Settings:
         tidal_country_code=os.getenv("BEO_TIDAL_COUNTRY_CODE", "US"),
         tidal_auth_file=data_dir / "tidal-auth.json",
         speakers_file=data_dir / "speakers.json",
+        groups_file=data_dir / "groups.json",
         hue_file=data_dir / "hue.json",
         bpm_file=data_dir / "bpm.json",
     )

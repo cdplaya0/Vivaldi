@@ -83,23 +83,46 @@ field directly; discovery does not require entering an IP manually.
 Open a speaker on the Settings page and select **Remove speaker**. The hub forgets it,
 including a host set in `BEO_SPEAKER_HOSTS`, until you add it again with **Add speaker**.
 
-## Play together
+## Stereo pairs and groups
 
-Tap a speaker on the Settings page to open its sheet, which has **Play together**. It lists the other
-speakers that speaker reaches over Beolink Multiroom. Tick the ones that should
-join in and select Save; the choice is stored in `data/speakers.json`. From then
-on, whenever the hub starts music on that speaker (a track, album or playlist,
-an Up Next rebuild, Play or resume, or a scene's source change), it waits until
-playback runs and then expands the Beolink session to each chosen speaker that
-is not already listening. Saving while music plays brings them in at once. If a
-chosen speaker is off or refuses, the music keeps playing on the first speaker
-and the hub logs a warning.
+The hub can play two speakers as one. A **pair** is two speakers that act as one named
+speaker; a **group** is the same idea for a room group. Both are saved in
+`data/groups.json` as an id, a name, a kind (`pair` or `group`) and the speaker ids, leader
+first.
 
-Beolink Multiroom plays the same music on every speaker. Two identical
-speakers set up as a stereo pair in the Bang & Olufsen app play left and right
-channels as one speaker, so they need no Play together choice. If a stereo pair
-comes apart, the two speakers show up here as separate multiroom speakers:
-re-create the pair in the app for left and right channels, or use Play together.
+Music starts on the leader, the first member that is online. Once the leader reports
+that it is playing, the hub expands the Beolink session to each other member that is not
+already listening, using that member's own Beolink id. If the leader is off, the next
+online member leads. Both speakers play the same full mix; this is not a left and right
+stereo pair made in the Bang & Olufsen app, which the speaker's API cannot create.
+
+A pair's volume sets both speakers to the same level; a group's volume moves each speaker by
+the same step. Scenes and the Lights setting saved on one speaker of a pair keep working: a
+paired speaker's own id reads as its pair, and the saved files are not rewritten. A scheduled
+scene counts a pair as playing when one of its speakers plays its own source or follows a
+speaker outside the pair; a speaker still following its stopped partner over Beolink does not
+count. Open a pair's
+speaker from the pair's sheet for its address or to remove it, which also ends the pair. `GET /speakers` lists a pair once,
+with its members inside the entry and hidden from the list, so Listen's Play on, Settings,
+the sleep timer, the scene editor and Lights' Follow the music show **Bedroom** once. Its
+state is read from the member that plays its own source.
+
+On start the hub pairs two speakers whose names match apart from a trailing L and R (or
+Left and Right), for example Bedroom L and Bedroom R, into one speaker named Bedroom with
+the left one leading. It only does this for a speaker in no other pair, and never again for
+a pair you split (kept in `data/groups.split.json`). Open the pair on the Settings page to
+rename it, set each speaker's own volume or **Split pair**. Open a single speaker and use
+**Pair with** to pair it with another one by hand.
+
+Play together, the earlier per-speaker list of speakers to join in, is gone. The first time
+the hub starts it turns each saved choice into a pair (one chosen speaker) or a group (more),
+with the speaker that held the choice leading, then removes it from `data/speakers.json`. A
+choice that names a speaker that is off waits for the next start. The play-together routes no
+longer exist.
+
+Write routes: `POST /speakers/groups` with `kind`, `speaker_ids` (leader first) and an
+optional `name`, and `DELETE /speakers/groups/{id}` to split; rename with
+`PATCH /speakers/{id}`. They need the `X-BEO-TOKEN` header.
 
 ## Interface design
 

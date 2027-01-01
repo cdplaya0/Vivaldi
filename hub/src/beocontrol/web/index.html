@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/static/styles-base.css?v=3">
   <link rel="stylesheet" href="/static/styles-listen.css?v=5">
   <link rel="stylesheet" href="/static/styles-swipe.css?v=2">
-  <link rel="stylesheet" href="/static/styles-pages.css?v=13">
+  <link rel="stylesheet" href="/static/styles-pages.css?v=16">
   <link rel="stylesheet" href="/static/styles-focus.css?v=1">
 </head>
 <body>
@@ -596,19 +596,24 @@
           <button type="submit" class="primary-button">Save</button>
         </div>
       </form>
-      <form id="speaker-play-together-form" class="sheet-form">
-        <fieldset>
-          <legend>Play together</legend>
-          <p class="sheet-hint">When Vivaldi starts music here, these speakers join in.</p>
-          <div class="speaker-play-together-options" data-play-together-options></div>
-        </fieldset>
-        <button type="submit" class="primary-button" disabled>Save</button>
+      <section id="speaker-members" class="sheet-section" hidden>
+        <h3>Speakers</h3>
+        <div id="speaker-members-list" class="settings-list"></div>
+      </section>
+      <form id="speaker-pair-form" class="sheet-form" hidden>
+        <label class="field" for="speaker-pair-select">Pair with</label>
+        <div class="field-row">
+          <select id="speaker-pair-select"></select>
+          <button type="submit" class="primary-button">Pair</button>
+        </div>
+        <p class="sheet-hint">Plays the same music on both speakers as one.</p>
       </form>
-      <details class="sheet-fold">
+      <details id="speaker-details" class="sheet-fold">
         <summary>Details</summary>
         <p class="fold-line"><span>IP address</span><span id="speaker-sheet-host"></span></p>
       </details>
       <div class="sheet-actions">
+        <button id="speaker-split" type="button" class="text-button is-danger" hidden>Split pair</button>
         <button id="speaker-remove" type="button" class="text-button is-danger">Remove speaker</button>
       </div>
       <div id="speaker-remove-confirm" class="sheet-confirm" hidden>
@@ -699,9 +704,10 @@
     </form>
   </dialog>
   <script src="/static/access-code.js?v=1"></script>
-  <script src="/static/app.js?v=settings-3"></script>
-  <script src="/static/hue.js?v=9"></script>
-  <script src="/static/scenes.js?v=8"></script>
+  <script src="/static/speaker-pairs.js?v=1"></script>
+  <script src="/static/app.js?v=settings-4"></script>
+  <script src="/static/hue.js?v=10"></script>
+  <script src="/static/scenes.js?v=9"></script>
   <script src="/static/tidal-core.js?v=2"></script>
   <script src="/static/tidal-playback.js?v=2"></script>
   <script src="/static/tidal-queue-edit.js?v=1"></script>
@@ -711,7 +717,7 @@
   <script src="/static/tidal-collections.js?v=1"></script>
   <script src="/static/tidal-actions.js?v=1"></script>
   <script src="/static/tidal-commands.js?v=2"></script>
-  <script src="/static/dashboard.js?v=4"></script>
+  <script src="/static/dashboard.js?v=5"></script>
   <script src="/static/sleep.js?v=2"></script>
   <script src="/static/fullscreen.js?v=2"></script>
   <script>

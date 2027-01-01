@@ -8,6 +8,9 @@ const vm = require("node:vm");
 const source = fs.readFileSync(
   path.join(__dirname, "..", "..", "src", "beocontrol", "web", "dashboard.js"), "utf8");
 
+const pairsSource = fs.readFileSync(
+  path.join(__dirname, "..", "..", "src", "beocontrol", "web", "speaker-pairs.js"), "utf8");
+
 function createHarness() {
   const elements = new Map();
   const requests = [];
@@ -46,6 +49,7 @@ function createHarness() {
     connectionLabel: element("#connection-label"),
     showView() {}, openCollection() {}, loadLibrary() {},
   });
+  vm.runInContext(pairsSource, context);
   vm.runInContext(source, context);
   return {element, requests, responses, run: expression => vm.runInContext(expression, context)};
 }
@@ -156,4 +160,17 @@ test("sleep timer sends the selected speaker and reports cancellation", async ()
   assert.equal(h.element("#music-sleep-cancel").disabled, true);
   assert.match(h.element("#music-sleep-status").textContent, /cancelled/);
   assert.equal(h.element("#open-sleep-label").textContent, "Sleep timer");
+});
+
+test("a scene saved on one speaker of a pair names the pair on its card", () => {
+  const h = createHarness();
+  const speakers = [
+    {speaker_id: "group-1", kind: "pair", name: "Bedroom", members: [{speaker_id: "speaker-1"}, {speaker_id: "speaker-2"}]},
+    {speaker_id: "group-2", kind: "group", name: "Upstairs", members: [{speaker_id: "speaker-3"}, {speaker_id: "speaker-4"}]},
+    {speaker_id: "speaker-3", kind: "speaker", name: "Den"},
+  ];
+  const scene = {actions: [{speaker_id: "speaker-1"}, {speaker_id: "speaker-3"}], music: {speaker_id: "speaker-2"}};
+
+  // A room group's members stay listed on their own, so the group does not take their name.
+  assert.equal(h.run(`sceneRooms(${JSON.stringify(scene)}, ${JSON.stringify(speakers)})`), "Bedroom, Den");
 });
