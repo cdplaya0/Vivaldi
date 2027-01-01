@@ -2184,7 +2184,8 @@ label.settings-row:hover {
   gap: 8px;
 }
 
-.field-row input {
+.field-row input,
+.field-row select {
   flex: 1;
   min-width: 0;
 }
@@ -2202,38 +2203,9 @@ label.settings-row:hover {
   font-size: 15px;
 }
 
-.speaker-play-together-options {
-  display: grid;
-  gap: 8px;
-}
-
-.speaker-play-together-options > p {
-  color: var(--ink-soft);
-  font-size: 14px;
-}
-
-.speaker-play-together-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--white);
-}
-
-.speaker-play-together-option input {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  accent-color: var(--accent);
-}
-
-.speaker-play-together-host {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 13px;
+.speaker-member-row input[type="range"] {
+  flex: 1;
+  min-width: 0;
 }
 
 .sheet-fold summary {

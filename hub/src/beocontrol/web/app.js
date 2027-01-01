@@ -61,57 +61,23 @@ window.addEventListener("hashchange", () => showView(currentView()));
 window.addEventListener("popstate", () => showView(currentView()));
 showView(currentView());
 
-function listOfNames(names) {
-  if (names.length < 2) return names.join("");
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
-
-function playTogetherSummary(peers = []) {
-  if (!peers.length) return "";
-  const names = peers.map(peer => escapeMarkup(peer.name || "another speaker"));
-  return `<p class="speaker-play-together-summary">Plays together with ${listOfNames(names)}</p>`;
-}
-
-function playTogetherOptions(peers) {
-  if (!peers.length) return "<p>No other multiroom speakers found on your network.</p>";
-  return peers.map(peer => `
-    <label class="speaker-play-together-option">
-      <input type="checkbox" name="peer" value="${escapeMarkup(peer.jid)}" data-peer-name="${escapeMarkup(peer.name || "")}" ${peer.selected ? "checked" : ""}>
-      <span>${escapeMarkup(peer.name || "Unnamed speaker")}</span>
-      ${peer.host ? "" : '<span class="speaker-play-together-host">Not reachable</span>'}
-    </label>`).join("");
-}
-
-async function openPlayTogether(form) {
-  const container = form.querySelector("[data-play-together-options]");
-  const saveButton = form.querySelector('button[type="submit"]');
-  // Save stays off until the list loads, so a failed read cannot save an empty choice.
-  saveButton.disabled = true;
-  container.textContent = "Looking for speakers...";
-  try {
-    const result = await api(`/speakers/${encodeURIComponent(form.dataset.playTogetherForm)}/play-together`);
-    container.innerHTML = playTogetherOptions(result.peers);
-    saveButton.disabled = false;
-  } catch (error) {
-    container.textContent = `Could not find multiroom speakers: ${error.message}`;
-  }
-}
-
 const sourceNames = {tidal: "Tidal", spotify: "Spotify", airplay: "AirPlay", netRadio: "Radio", line: "Line in"};
 let speakerList = [];
 
-// The sub line says what the speaker plays and with whom; a speaker that follows
-// another over Beolink has no source of its own to name.
+// The sub line says what the speaker plays; a speaker that follows another over
+// Beolink has no source of its own to name. A pair or group also counts its speakers.
 function speakerSubline(speaker) {
   if (!speaker.online) return "Offline";
-  const peers = (speaker.play_together || []).map(peer => peer.name || "another speaker");
-  const together = peers.length ? ` with ${listOfNames(peers)}` : "";
   const source = speaker.source;
-  if (!source || source === "No active source") {
-    return peers.length ? `Idle · plays together${together}` : "Idle";
-  }
-  if (source === "beolink") return "Following another speaker";
-  return `Playing ${sourceNames[source] || source}${together}`;
+  let state = "Idle";
+  if (source === "beolink") state = "Following another speaker";
+  else if (source && source !== "No active source") state = `Playing ${sourceNames[source] || source}`;
+  const members = speaker.members || [];
+  if (!members.length) return state;
+  const off = members.filter(member => !member.online).length;
+  return off
+    ? `${state} · ${off} of ${members.length} speakers offline`
+    : `${state} · ${members.length} speakers`;
 }
 
 function speakerName(speaker) {
@@ -157,18 +123,41 @@ function openSpeakerSheet(speakerId) {
   const speaker = speakerById(speakerId);
   if (!speaker) return;
   const renameForm = document.querySelector("#speaker-rename-form");
-  const playForm = document.querySelector("#speaker-play-together-form");
   renameForm.dataset.renameForm = speaker.speaker_id;
-  playForm.dataset.playTogetherForm = speaker.speaker_id;
   document.querySelector("#speaker-sheet-title").textContent = speakerName(speaker);
   document.querySelector("#speaker-sheet-sub").textContent = speakerSubline(speaker);
   document.querySelector("#speaker-name-input").value = speakerName(speaker);
   document.querySelector("#speaker-sheet-host").textContent = speaker.host || "Unknown";
   speakerSheetStatus.textContent = "";
   document.querySelector("#speaker-remove-confirm").hidden = true;
-  document.querySelector("#speaker-remove").hidden = false;
+  renderSpeakerSheetGroupParts(speaker);
   openSheet(speakerSheet);
-  openPlayTogether(playForm);
+}
+
+// A pair or group lists each member with its own volume and can be split; a single
+// speaker can be paired with another one and removed.
+function renderSpeakerSheetGroupParts(speaker) {
+  const members = speaker.members || [];
+  const isGroup = members.length > 0;
+  const partners = isGroup ? [] : speakerList.filter(other =>
+    other.speaker_id !== speaker.speaker_id && !(other.members || []).length);
+  document.querySelector("#speaker-members").hidden = !isGroup;
+  document.querySelector("#speaker-members-list").innerHTML = members.map(member => `
+    <div class="settings-row speaker-member-row ${member.online ? "is-online" : "is-offline"}">
+      <span class="row-text"><span class="row-name">${escapeMarkup(member.name)}</span>
+        ${member.online ? "" : '<span class="row-sub">Offline</span>'}</span>
+      ${member.online ? `<input type="range" min="0" max="100" value="${member.volume ?? 0}" data-speaker="${escapeMarkup(member.speaker_id)}" aria-label="Volume for ${escapeMarkup(member.name)}">` : ""}
+    </div>`).join("");
+  const pairForm = document.querySelector("#speaker-pair-form");
+  pairForm.dataset.pairLeader = speaker.speaker_id;
+  pairForm.hidden = isGroup || !partners.length;
+  document.querySelector("#speaker-pair-select").innerHTML = partners.map(other =>
+    `<option value="${escapeMarkup(other.speaker_id)}">${escapeMarkup(speakerName(other))}</option>`).join("");
+  const split = document.querySelector("#speaker-split");
+  split.hidden = !isGroup;
+  split.textContent = speaker.kind === "pair" ? "Split pair" : "Break up group";
+  document.querySelector("#speaker-remove").hidden = isGroup;
+  document.querySelector("#speaker-details").hidden = isGroup;
 }
 
 function openSheet(dialog) {
@@ -306,39 +295,49 @@ document.addEventListener("submit", async event => {
 });
 
 document.addEventListener("submit", async event => {
-  const form = event.target.closest("[data-play-together-form]");
+  const form = event.target.closest("#speaker-pair-form");
   if (!form) return;
   event.preventDefault();
+  const partnerId = document.querySelector("#speaker-pair-select").value;
+  if (!partnerId) return;
   const token = await requestAccessCode();
   if (!token) return;
-  const speakerId = form.dataset.playTogetherForm;
-  const speaker = speakerById(speakerId);
-  const speakerLabel = speaker ? speakerName(speaker) : "This speaker";
   const saveButton = form.querySelector('button[type="submit"]');
-  const peers = [...form.querySelectorAll('input[name="peer"]:checked')]
-    .map(input => ({jid: input.value, name: input.dataset.peerName || null}));
-
   saveButton.disabled = true;
   try {
-    await api(`/speakers/${encodeURIComponent(speakerId)}/play-together`, {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        "X-BEO-TOKEN": token
-      },
-      body: JSON.stringify({peers})
+    await api("/speakers/groups", {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-BEO-TOKEN": token},
+      body: JSON.stringify({kind: "pair", speaker_ids: [form.dataset.pairLeader, partnerId]})
     });
-    const names = peers.map(peer => peer.name || "another speaker");
-    speakerSheetStatus.textContent = names.length
-      ? `${speakerLabel} now plays together with ${listOfNames(names)}.`
-      : `${speakerLabel} now plays on its own.`;
+    speakerSheet.close();
     await loadSpeakers();
+    window.dispatchEvent(new Event("speakers-updated"));
   } catch (error) {
-    speakerSheetStatus.textContent = `Could not save play together: ${error.message}`;
+    speakerSheetStatus.textContent = `Could not pair speakers: ${error.message}`;
   } finally {
     saveButton.disabled = false;
   }
 });
+
+async function splitGroup() {
+  const groupId = document.querySelector("#speaker-rename-form").dataset.renameForm;
+  const token = await requestAccessCode();
+  if (!token) return;
+  try {
+    await api(`/speakers/groups/${encodeURIComponent(groupId)}`, {
+      method: "DELETE",
+      headers: {"X-BEO-TOKEN": token}
+    });
+    speakerSheet.close();
+    await loadSpeakers();
+    window.dispatchEvent(new Event("speakers-updated"));
+  } catch (error) {
+    speakerSheetStatus.textContent = `Could not split: ${error.message}`;
+  }
+}
+
+document.querySelector("#speaker-split").addEventListener("click", splitGroup);
 
 async function scanForSpeakers() {
   const button = document.querySelector("#discover");

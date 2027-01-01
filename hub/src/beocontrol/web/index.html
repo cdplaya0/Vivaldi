@@ -596,19 +596,24 @@
           <button type="submit" class="primary-button">Save</button>
         </div>
       </form>
-      <form id="speaker-play-together-form" class="sheet-form">
-        <fieldset>
-          <legend>Play together</legend>
-          <p class="sheet-hint">When Vivaldi starts music here, these speakers join in.</p>
-          <div class="speaker-play-together-options" data-play-together-options></div>
-        </fieldset>
-        <button type="submit" class="primary-button" disabled>Save</button>
+      <section id="speaker-members" class="sheet-section" hidden>
+        <h3>Speakers</h3>
+        <div id="speaker-members-list" class="settings-list"></div>
+      </section>
+      <form id="speaker-pair-form" class="sheet-form" hidden>
+        <label class="field" for="speaker-pair-select">Pair with</label>
+        <div class="field-row">
+          <select id="speaker-pair-select"></select>
+          <button type="submit" class="primary-button">Pair</button>
+        </div>
+        <p class="sheet-hint">Plays the same music on both speakers as one.</p>
       </form>
-      <details class="sheet-fold">
+      <details id="speaker-details" class="sheet-fold">
         <summary>Details</summary>
         <p class="fold-line"><span>IP address</span><span id="speaker-sheet-host"></span></p>
       </details>
       <div class="sheet-actions">
+        <button id="speaker-split" type="button" class="text-button is-danger" hidden>Split pair</button>
         <button id="speaker-remove" type="button" class="text-button is-danger">Remove speaker</button>
       </div>
       <div id="speaker-remove-confirm" class="sheet-confirm" hidden>

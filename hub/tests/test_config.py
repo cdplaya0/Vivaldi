@@ -10,6 +10,7 @@ def test_default_data_dir_is_project_data(monkeypatch):
     s = get_settings()
     root = Path(__file__).resolve().parents[2]
     assert s.speakers_file == root / "data" / "speakers.json"
+    assert s.groups_file == root / "data" / "groups.json"
     assert s.scenes_file == root / "data" / "scenes.json"
 
 
@@ -20,6 +21,7 @@ def test_data_dir_override_moves_every_file(monkeypatch, tmp_path):
     base = tmp_path.resolve()
     assert s.scenes_file == base / "scenes.json"
     assert s.speakers_file == base / "speakers.json"
+    assert s.groups_file == base / "groups.json"
     assert s.hue_file == base / "hue.json"
     assert s.bpm_file == base / "bpm.json"
     assert s.tidal_auth_file == base / "tidal-auth.json"
