@@ -85,7 +85,7 @@ async function fetchAlbumView(speaker) {
     button.disabled = !speaker;
   });
   albumViewSpeaker.textContent = speaker
-    ? `Playing on ${speakerSelect.selectedOptions[0]?.textContent.trim() || speaker}`
+    ? `Playing on ${speakerSelect.selectedOptions[0]?.dataset.name || speaker}`
     : "";
   if (!speaker) {
     albumViewStatus.textContent = "Choose an online speaker in the player.";

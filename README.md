@@ -120,8 +120,31 @@ with the speaker that held the choice leading, then removes it from `data/speake
 choice that names a speaker that is off waits for the next start. The play-together routes no
 longer exist.
 
+### Room groups
+
+A room group plays on any speakers you choose with one tap. On the Settings page, the
+**Groups** section under Speakers has one row per group (its name and its speakers) and
+**New group**. The group's sheet has a name, a tick box for each speaker (a pair counts as one and
+is saved as its two speakers; the first one you tick leads), **Save** and **Delete group**.
+
+On Listen, **Play on** lists Rooms first (the pair and each group, with its speaker count),
+then the single speakers. Choosing a group sets where the next play goes: it starts on the
+leader and the others join over Beolink once it runs; if the leader already plays, the rest
+join at once. The Listen volume slider moves every member by the same step, and the player
+names the group it plays on. A scene's music can target a group: tick the group as the
+first speaker in the scene sheet.
+
+A speaker that follows a group's music shows **Playing with** the group in Settings, and its
+sheet has **Leave group** (a Beolink leave). Groups are saved and chosen ahead of time; there
+is no live ticking of speakers while music plays.
+
+The scene `grouping` field never did anything and its code is gone. Saved scenes keep the
+field in their file, but no scene applies it; use a group instead.
+
 Write routes: `POST /speakers/groups` with `kind`, `speaker_ids` (leader first) and an
-optional `name`, and `DELETE /speakers/groups/{id}` to split; rename with
+optional `name`, `PUT /speakers/groups/{id}` with `name` and `speaker_ids` to change a group,
+`DELETE /speakers/groups/{id}` to split a pair or delete a group, and
+`POST /speakers/{id}/leave` for a speaker to leave the music it follows; rename with
 `PATCH /speakers/{id}`. They need the `X-BEO-TOKEN` header.
 
 ## Interface design
@@ -175,7 +198,7 @@ line such as "Weekdays 7:00 AM". The hub runs each time once a day at that minut
 own clock (set the NAS time zone), checking every 15 seconds, and it needs no Hue bridge
 to do so. Runs missed while the hub was off are skipped, not replayed. If the scene's music
 speaker is already playing, the scheduled run keeps that music but still sets volume
-and the Hue scene (it leaves source, sound and grouping alone, and treats a speaker that cannot report its state as playing); the Start button always replaces it. The last scheduled result
+and the Hue scene (it leaves source and sound alone, and treats a speaker that cannot report its state as playing); the Start button always replaces it. The last scheduled result
 is kept in memory (lost on restart) and a failed run shows on the card. These schedules
 are separate from the **Automations** on the Lights page, which only activate Hue scenes.
 The **Favorites** page provides one-touch scene actions and shortcuts to saved

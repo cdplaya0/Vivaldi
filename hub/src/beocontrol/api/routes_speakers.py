@@ -28,6 +28,10 @@ def create_speaker_routes(manager: SpeakerManager, token: str) -> APIRouter:
         speaker_ids: list[str] = Field(min_length=2, max_length=8)
         name: str | None = Field(default=None, max_length=80)
 
+    class UpdateGroupRequest(BaseModel):
+        speaker_ids: list[str] = Field(min_length=2, max_length=8)
+        name: str = Field(min_length=1, max_length=80)
+
     @router.get("/discover")
     async def discover_speakers(subnet: str | None = None, mdns: bool = True, lan: bool = True):
         found = []
@@ -67,6 +71,16 @@ def create_speaker_routes(manager: SpeakerManager, token: str) -> APIRouter:
     async def create_group(request: CreateGroupRequest):
         try:
             group = manager.create_group(request.speaker_ids, request.kind, request.name)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return await group.refresh()
+
+    @router.put("/groups/{group_id}", dependencies=[Depends(require_token)])
+    async def update_group(group_id: str, request: UpdateGroupRequest):
+        try:
+            group = manager.update_group(group_id, request.speaker_ids, request.name)
+        except KeyError as exc:
+            raise HTTPException(404, "Group not found") from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         return await group.refresh()
@@ -117,6 +131,14 @@ def create_speaker_routes(manager: SpeakerManager, token: str) -> APIRouter:
             raise HTTPException(422, "Volume must be between 0 and 100")
         await speaker.set_volume(level)
         return {"speaker_id": speaker_id, "volume": level}
+
+    @router.post("/{speaker_id}/leave", dependencies=[Depends(require_token)])
+    async def leave_group(speaker_id: str):
+        speaker = manager.speakers.get(speaker_id)
+        if speaker is None:
+            raise HTTPException(404, "Speaker not found")
+        await speaker.leave_group()
+        return {"speaker_id": speaker_id, "left": True}
 
     @router.post("/{speaker_id}/source", dependencies=[Depends(require_token)])
     async def set_source(

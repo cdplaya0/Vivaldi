@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from typing import Any, Protocol
 
 from ..errors import UPSTREAM_ERRORS
@@ -19,13 +19,10 @@ class SpeakerClient(Protocol):
 
     async def set_preset(self, preset: str) -> None: ...
 
-    async def set_grouping(self, leader_id: str, member_ids: list[str]) -> None: ...
-
 
 async def apply_scene(
     scene: Scene,
     get_speaker: Callable[[str], SpeakerClient | None],
-    apply_grouping: Callable[[str, list[str]], Awaitable[None]] | None = None,
     *,
     playing: frozenset[str] = frozenset(),
 ) -> list[SceneApplyResult]:
@@ -37,7 +34,7 @@ async def apply_scene(
             continue
         try:
             if action.speaker_id in playing:
-                # Changing source, sound preset or grouping would cut off what plays.
+                # Changing source or sound preset would cut off what plays.
                 if action.volume is not None:
                     await speaker.set_volume(action.volume)
                 results.append(SceneApplyResult(speaker_id=action.speaker_id, status="ok"))
@@ -54,8 +51,6 @@ async def apply_scene(
                 )
                 if action.sound.preset:
                     await speaker.set_preset(action.sound.preset)
-            if action.grouping is not None and apply_grouping is not None:
-                await apply_grouping(action.grouping.leader_id, action.grouping.member_ids)
             results.append(SceneApplyResult(speaker_id=action.speaker_id, status="ok"))
         except UPSTREAM_ERRORS as exc:
             logger.warning("Scene action failed for speaker %s", action.speaker_id, exc_info=True)
@@ -75,7 +70,6 @@ SceneResult = SceneApplyResult | HueSceneApplyResult | SceneMusicApplyResult
 async def run_scene(
     scene: Scene,
     get_speaker: Callable[[str], Any],
-    apply_grouping: Callable[[str, list[str]], Awaitable[None]],
     hue: Any,
     tidal: Any,
     *,
@@ -84,11 +78,11 @@ async def run_scene(
     """Apply speakers, the Hue scene and the music; each part reports on its own.
 
     With keep_playing_music (scheduled runs), a speaker that is already playing (or whose state cannot be read) keeps
-    its source, sound, grouping and music and only gets its volume; the lights are still set.
+    its source, sound and music and only gets its volume; the lights are still set.
     """
     playing = await _playing_speakers(scene, get_speaker) if keep_playing_music else frozenset()
     results: list[SceneResult] = list(
-        await apply_scene(scene, get_speaker, apply_grouping, playing=playing)
+        await apply_scene(scene, get_speaker, playing=playing)
     )
     if scene.hue_scene_id:
         try:

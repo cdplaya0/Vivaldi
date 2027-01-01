@@ -1,7 +1,9 @@
 """Intent: the two Beosound Balance speakers Bedroom L and Bedroom R show and play as one
 speaker named Bedroom, and the groups core room groups build on: saved groups, a group
 speaker acting on its leader and joining the other members over Beolink, Play together
-replaced by pairs and groups (VIVA-49, part stereo-pair)."""
+replaced by pairs and groups (VIVA-49, part stereo-pair) and the saved room groups built on it: the group sheet's edit route, the
+follower shown in Settings with Leave group, and scene music on a group (VIVA-49, part
+room-groups)."""
 
 import asyncio
 import json
@@ -125,6 +127,11 @@ class FakeClient:
 
     async def post_playback_command(self, command: str) -> None:
         self._require_online()
+
+    async def post_beolink_leave(self, _request_timeout: float | None = None) -> None:
+        self._require_online()
+        self.events.append("leave")
+        self.source, self.state = None, "idle"
 
 
 def speaker(client: FakeClient, speaker_id: str = "speaker-1", host: str = "10.0.0.104") -> MozartSpeaker:
@@ -791,3 +798,165 @@ async def test_a_member_following_a_speaker_outside_the_pair_counts_as_playing(t
     right.source, right.state = "beolink", "started"
 
     assert await manager.get("group-1").is_playing() is True
+
+
+JID_KITCHEN = "2222.1200222.22222222@products.bang-olufsen.com"
+
+
+def downstairs(tmp_path: Path):
+    """Den leads a saved group with Kitchen and Bedroom L; Bedroom R stays outside it."""
+    manager, left, _right = bedroom(tmp_path)
+    den = FakeClient("Den", JID_DEN, volume=10)
+    kitchen = FakeClient("Kitchen", JID_KITCHEN, volume=40)
+    den.followers[JID_KITCHEN], den.followers[JID_L] = kitchen, left
+    manager.add("10.0.0.106", "Den").client = den
+    manager.add("10.0.0.107", "Kitchen").client = kitchen
+    group = manager.create_group(["speaker-3", "speaker-4", "speaker-1"], "group", "Downstairs")
+    return manager, group, den, kitchen, left
+
+
+@pytest.mark.asyncio
+async def test_playing_on_a_room_group_starts_on_its_first_speaker_and_the_rest_join(
+    tmp_path: Path,
+) -> None:
+    _manager, group, den, kitchen, left = downstairs(tmp_path)
+
+    await group.play_tidal_track({"id": "7"})
+    await group._join_task
+
+    assert [item.uri for item in den.queued] == ["7"]
+    assert kitchen.queued == [] and left.queued == []
+    assert den.expanded == [JID_KITCHEN, JID_L]
+
+
+@pytest.mark.asyncio
+async def test_a_room_group_whose_leader_already_plays_joins_the_rest_at_once(
+    tmp_path: Path,
+) -> None:
+    _manager, group, den, _kitchen, _left = downstairs(tmp_path)
+    den.source, den.state = "tidal", "started"
+
+    await group.playback_command("play")
+    await asyncio.wait_for(group._join_task, timeout=1)
+
+    assert den.expanded == [JID_KITCHEN, JID_L]
+    assert den.queued == []
+
+
+@pytest.mark.asyncio
+async def test_a_group_can_be_renamed_and_its_members_and_leader_changed(tmp_path: Path) -> None:
+    manager, _group, _den, _kitchen, _left = downstairs(tmp_path)
+
+    async with routes_app(manager) as client:
+        changed = await client.put(
+            "/speakers/groups/group-2",
+            json={"name": " Evening ", "speaker_ids": ["speaker-4", "speaker-3"]},
+            headers={"X-BEO-TOKEN": "secret"},
+        )
+
+    assert changed.status_code == 200
+    saved = json.loads((tmp_path / "groups.json").read_text(encoding="utf-8"))
+    assert saved[-1] == {
+        "id": "group-2", "name": "Evening", "kind": "group", "speaker_ids": ["speaker-4", "speaker-3"],
+    }
+    assert [m.speaker_id for m in manager.groups["group-2"].members] == ["speaker-4", "speaker-3"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "body", "status"),
+    [
+        ("group-2", {"name": "Solo", "speaker_ids": ["speaker-3", "speaker-3"]}, 422),
+        ("group-2", {"name": "Ghost", "speaker_ids": ["speaker-3", "speaker-99"]}, 422),
+        ("group-1", {"name": "Not a group", "speaker_ids": ["speaker-1", "speaker-2"]}, 404),
+        ("group-9", {"name": "None", "speaker_ids": ["speaker-1", "speaker-2"]}, 404),
+    ],
+)
+async def test_editing_a_group_refuses_one_speaker_unknown_speakers_pairs_and_unknown_groups(
+    tmp_path: Path, path: str, body: dict, status: int
+) -> None:
+    manager, *_ = downstairs(tmp_path)
+
+    async with routes_app(manager) as client:
+        refused = await client.put(
+            f"/speakers/groups/{path}", json=body, headers={"X-BEO-TOKEN": "secret"}
+        )
+
+    assert refused.status_code == status
+    assert manager.groups["group-2"].group.name == "Downstairs"
+
+
+@pytest.mark.asyncio
+async def test_editing_or_leaving_needs_the_token(tmp_path: Path) -> None:
+    manager, _group, _den, kitchen, _left = downstairs(tmp_path)
+
+    async with routes_app(manager) as client:
+        edit = await client.put(
+            "/speakers/groups/group-2", json={"name": "X", "speaker_ids": ["speaker-3", "speaker-4"]}
+        )
+        leave = await client.post("/speakers/speaker-4/leave")
+
+    assert (edit.status_code, leave.status_code) == (401, 401)
+    assert "leave" not in kitchen.events and manager.groups["group-2"].group.name == "Downstairs"
+
+
+@pytest.mark.asyncio
+async def test_a_speaker_following_a_group_says_which_and_can_leave_it(tmp_path: Path) -> None:
+    manager, _group, den, kitchen, _left = downstairs(tmp_path)
+    den.source, den.state = "tidal", "started"
+    kitchen.source, kitchen.state = "beolink", "started"
+
+    async with routes_app(manager) as client:
+        listed = {item["speaker_id"]: item for item in (await client.get("/speakers")).json()}
+        left = await client.post("/speakers/speaker-4/leave", headers={"X-BEO-TOKEN": "secret"})
+        after = {item["speaker_id"]: item for item in (await client.get("/speakers")).json()}
+
+    assert listed["speaker-4"]["following"] == "Downstairs"
+    assert listed["speaker-3"]["following"] is None
+    assert left.status_code == 200 and kitchen.events == ["leave"]
+    assert after["speaker-4"]["following"] is None
+
+
+@pytest.mark.asyncio
+async def test_nobody_follows_a_group_that_plays_nothing(tmp_path: Path) -> None:
+    manager, _group, _den, kitchen, _left = downstairs(tmp_path)
+    kitchen.source = "beolink"  # a leftover follower of something outside the group
+
+    async with routes_app(manager) as client:
+        listed = (await client.get("/speakers")).json()
+
+    assert {item["following"] for item in listed if item["kind"] == "speaker"} == {None}
+
+
+@pytest.mark.asyncio
+async def test_scene_music_can_target_a_room_group_and_a_saved_grouping_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, group, den, kitchen, _left = downstairs(tmp_path)
+    tidal = TidalService("", "US", tmp_path / "tidal-auth.json")
+    monkeypatch.setattr(tidal, "collection_track_ids", AsyncMock(return_value=["1", "2"]))
+    store = SceneStore(tmp_path / "scenes.json")
+    now = datetime.now(UTC).isoformat()
+    store.save(
+        Scene(
+            id="party", name="Party", created_at=now, updated_at=now,
+            actions=[{
+                "speaker_id": "group-2", "volume": 25,
+                "grouping": {"leader_id": "speaker-3", "member_ids": ["speaker-4"]},
+            }],
+            music={"speaker_id": "group-2", "kind": "albums", "collection_id": "a", "title": "A"},
+        )
+    )
+    app = FastAPI()
+    hue = HueService(tmp_path / "hue.json", manager.resolve)
+    app.include_router(create_scene_routes(store, manager, "secret", hue, tidal))
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        results = (await client.post("/scenes/party/apply", headers={"X-BEO-TOKEN": "secret"})).json()
+    await tidal.close()
+    await group._join_task
+
+    assert [item["status"] for item in results] == ["ok", "ok"]
+    assert len(den.queued) == 2 and kitchen.queued == []
+    assert den.expanded == [JID_KITCHEN, JID_L]
+    assert SceneStore(tmp_path / "scenes.json").get("party").actions[0].grouping.member_ids == ["speaker-4"]

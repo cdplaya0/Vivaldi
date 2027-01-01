@@ -128,10 +128,7 @@ async function loadTidalSpeakers() {
   const speakers = await tidalApi("/speakers");
   const previous = speakerSelect.value;
   const available = speakers.filter(speaker => speaker.online);
-  speakerSelect.innerHTML = available.map(speaker => `
-    <option value="${escapeHtml(speaker.speaker_id)}">
-      ${escapeHtml(speaker.name || speaker.speaker_id)}
-    </option>`).join("");
+  speakerSelect.innerHTML = playOnMarkup(available, escapeHtml);
   if (available.some(speaker => speaker.speaker_id === previous)) {
     speakerSelect.value = previous;
   }
