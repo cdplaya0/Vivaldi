@@ -1,5 +1,5 @@
 // Bump CACHE_VERSION whenever a shell file changes so installed apps drop the old copy.
-const CACHE_VERSION = "shell-11";
+const CACHE_VERSION = "shell-12";
 const CACHE_NAME = `vivaldi-${CACHE_VERSION}`;
 const SHELL = [
   "/",

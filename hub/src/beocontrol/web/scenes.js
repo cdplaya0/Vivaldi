@@ -41,8 +41,7 @@ function sceneSpeakerName(speakerId) {
 
 // Card line such as "Weekdays 7:00 AM"; describeHueDays and formatHueTime come from hue.js.
 function sceneScheduleLine(schedules) {
-  return schedules.filter(item => item.enabled !== false)
-    .map(item => `${describeHueDays(item.days)} ${formatHueTime(item.time)}`).join(", ");
+  return schedules.map(item => `${describeHueDays(item.days)} ${formatHueTime(item.time)}`).join(", ");
 }
 
 function sceneFacts(scene, hue = sceneHue, lastRun = null) {
@@ -105,7 +104,7 @@ function buildScenePayload(state, name, now = new Date().toISOString()) {
     return {error: "Choose lights, music or a speaker for this scene."};
   }
   const schedules = (state.schedules || []).map(item => ({
-    time: item.time, days: [...item.days].sort(), enabled: item.enabled !== false}));
+    time: item.time, days: [...item.days].sort()}));
   if (schedules.some(item => !item.time)) return {error: "Enter a time for each scheduled start."};
   if (schedules.some(item => !item.days.length)) return {error: "Choose at least one day for each scheduled start."};
   const actions = included.map(row => ({...row.original, speaker_id: row.speaker_id, volume: row.volume}));
@@ -285,10 +284,14 @@ function renderSceneSpeakerRows() {
     `<option value="${escapeMarkup(speaker.speaker_id)}">${escapeMarkup(speaker.name || speaker.speaker_id)}</option>`).join("");
 }
 
+function sceneScheduleSentence(item) {
+  return `${describeHueDays(item.days)} at ${formatHueTime(item.time)}`;
+}
+
 function renderSceneSchedules() {
   const rows = editor.schedules.map((item, index) => `
     <div class="schedule-row" data-schedule-row="${index}">
-      <p class="schedule-sentence">${escapeMarkup(describeHueDays(item.days))} at ${escapeMarkup(formatHueTime(item.time))}</p>
+      <p class="schedule-sentence" data-schedule-sentence>${escapeMarkup(sceneScheduleSentence(item))}</p>
       <label class="schedule-time">Time
         <input type="time" data-schedule-time value="${escapeMarkup(item.time)}" required></label>
       <div class="chips schedule-days" role="group" aria-label="Days">
@@ -298,8 +301,7 @@ function renderSceneSchedules() {
       </div>
       <button type="button" class="text-button is-danger" data-schedule-remove>Remove</button>
     </div>`).join("");
-  document.querySelector("#scene-schedule-rows").innerHTML = rows
-    || `<p class="sheet-hint">Not scheduled. Start it with the button on its card.</p>`;
+  document.querySelector("#scene-schedule-rows").innerHTML = rows;
   document.querySelector("#scene-schedule-add").hidden = editor.schedules.length >= SCENE_MAX_SCHEDULES;
 }
 
@@ -498,7 +500,7 @@ document.querySelector("#scene-speaker-rows").addEventListener("input", event =>
 const sceneScheduleRows = document.querySelector("#scene-schedule-rows");
 document.querySelector("#scene-schedule-add").addEventListener("click", () => {
   if (editor.schedules.length >= SCENE_MAX_SCHEDULES) return;
-  editor.schedules.push({time: "07:00", days: [0, 1, 2, 3, 4], enabled: true});
+  editor.schedules.push({time: "07:00", days: [0, 1, 2, 3, 4]});
   renderSceneSchedules();
 });
 sceneScheduleRows.addEventListener("click", event => {
@@ -510,18 +512,20 @@ sceneScheduleRows.addEventListener("click", event => {
   if (day) {
     const value = Number(day.dataset.scheduleDay);
     item.days = item.days.includes(value) ? item.days.filter(other => other !== value) : [...item.days, value].sort();
+    day.setAttribute("aria-pressed", item.days.includes(value) ? "true" : "false");
+    rowElement.querySelector("[data-schedule-sentence]").textContent = sceneScheduleSentence(item);
   } else if (event.target.closest("[data-schedule-remove]")) {
     editor.schedules.splice(index, 1);
-  } else {
-    return;
+    renderSceneSchedules();
   }
-  renderSceneSchedules();
 });
 sceneScheduleRows.addEventListener("change", event => {
   const rowElement = event.target.closest("[data-schedule-row]");
   if (!rowElement || !event.target.matches("[data-schedule-time]")) return;
-  editor.schedules[Number(rowElement.dataset.scheduleRow)].time = event.target.value;
-  renderSceneSchedules();
+  if (!event.target.value) return;
+  const item = editor.schedules[Number(rowElement.dataset.scheduleRow)];
+  item.time = event.target.value;
+  rowElement.querySelector("[data-schedule-sentence]").textContent = sceneScheduleSentence(item);
 });
 
 document.querySelector("#scene-capture").addEventListener("click", async event => {

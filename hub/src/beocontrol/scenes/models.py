@@ -38,7 +38,6 @@ class SceneSchedule(BaseModel):
     time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     # 0 is Monday, matching datetime.weekday() and the Lights automations.
     days: list[int] = Field(min_length=1, max_length=7)
-    enabled: bool = True
 
     @field_validator("days")
     @classmethod

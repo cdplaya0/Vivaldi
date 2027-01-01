@@ -127,7 +127,7 @@ const hueSource = fs.readFileSync(
 for (const piece of [/const HUE_DAY_LABELS = .*;/, /function formatHueTime[\s\S]*?\r?\n}\r?\n/, /function describeHueDays[\s\S]*?\r?\n}\r?\n/]) {
   run(hueSource.match(piece)[0].replace(/^const /, "var "));
 }
-const weekdays = {time: "07:00", days: [0, 1, 2, 3, 4], enabled: true};
+const weekdays = {time: "07:00", days: [0, 1, 2, 3, 4]};
 
 test("the card reads the schedule as Weekdays 7:00 AM and shows a failed scheduled run", () => {
   const scene = {...dinner, hue_scene_id: null, music: null, actions: [], schedules: [weekdays]};
@@ -142,6 +142,6 @@ test("the card reads the schedule as Weekdays 7:00 AM and shows a failed schedul
 test("saving keeps the schedule times and refuses a time with no day", () => {
   const state = {scene: null, hueSceneId: "hs-1", music: null, rows: [], schedules: [weekdays]};
   assert.deepEqual(build(state, "Wake").scene.schedules, [weekdays]);
-  const noDay = {...state, schedules: [{time: "07:00", days: [], enabled: true}]};
+  const noDay = {...state, schedules: [{time: "07:00", days: []}]};
   assert.match(build(noDay, "Wake").error, /at least one day/);
 });

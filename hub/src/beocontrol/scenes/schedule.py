@@ -82,7 +82,7 @@ class SceneScheduler:
         minute = now.strftime("%H:%M")
         for scene in self._store.list():
             for schedule in scene.schedules:
-                if not schedule.enabled or schedule.time != minute or now.weekday() not in schedule.days:
+                if schedule.time != minute or now.weekday() not in schedule.days:
                     continue
                 key = (scene.id, schedule.time, today)
                 if key in self._fired:

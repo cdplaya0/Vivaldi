@@ -279,12 +279,12 @@ async def test_scene_schedules_save_and_reject_a_fifth_time(tmp_path: Path, tida
     app = FastAPI()
     app.include_router(create_scene_routes(store, manager, "secret", HueService(tmp_path / "hue.json", manager.get), tidal))
     now = datetime.now(UTC).isoformat()
-    times = [{"time": f"0{hour}:15", "days": [5, 6, 5], "enabled": True} for hour in range(1, 5)]
+    times = [{"time": f"0{hour}:15", "days": [5, 6, 5]} for hour in range(1, 5)]
     payload = {"id": "wake", "name": "Wake", "created_at": now, "updated_at": now, "schedules": times}
     headers = {"X-BEO-TOKEN": "secret"}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         saved = await client.post("/scenes", json=payload, headers=headers)
-        assert saved.json()["schedules"][0] == {"time": "01:15", "days": [5, 6], "enabled": True}
-        payload["schedules"].append({"time": "09:00", "days": [0], "enabled": True})
+        assert saved.json()["schedules"][0] == {"time": "01:15", "days": [5, 6]}
+        payload["schedules"].append({"time": "09:00", "days": [0]})
         assert (await client.put("/scenes/wake", json=payload, headers=headers)).status_code == 422
         assert (await client.get("/scenes/scheduled-runs")).json() == {}

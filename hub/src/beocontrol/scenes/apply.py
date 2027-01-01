@@ -26,6 +26,8 @@ async def apply_scene(
     scene: Scene,
     get_speaker: Callable[[str], SpeakerClient | None],
     apply_grouping: Callable[[str, list[str]], Awaitable[None]] | None = None,
+    *,
+    keep_playing_music: bool = False,
 ) -> list[SceneApplyResult]:
     results: list[SceneApplyResult] = []
     for action in scene.actions:
@@ -34,6 +36,12 @@ async def apply_scene(
             results.append(SceneApplyResult(speaker_id=action.speaker_id, status="offline"))
             continue
         try:
+            if keep_playing_music and await _already_playing(speaker):
+                # Changing source, sound preset or grouping would cut off what plays.
+                if action.volume is not None:
+                    await speaker.set_volume(action.volume)
+                results.append(SceneApplyResult(speaker_id=action.speaker_id, status="ok"))
+                continue
             if action.volume is not None:
                 await speaker.set_volume(action.volume)
             if action.source is not None:
@@ -75,10 +83,11 @@ async def run_scene(
 ) -> list[SceneResult]:
     """Apply speakers, the Hue scene and the music; each part reports on its own.
 
-    With keep_playing_music, a music speaker that already reports "started" is left alone
-    (scheduled runs) while volume, source and lights are still set.
+    With keep_playing_music (scheduled runs), a speaker that already reports "started" keeps
+    its source, sound, grouping and music and only gets its volume; the lights are still set.
     """
-    results: list[SceneResult] = list(await apply_scene(scene, get_speaker, apply_grouping))
+    results: list[SceneResult] = list(await apply_scene(scene, get_speaker, apply_grouping, keep_playing_music=keep_playing_music)
+    )
     if scene.hue_scene_id:
         try:
             await hue.activate_scene(scene.hue_scene_id)

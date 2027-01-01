@@ -1,6 +1,6 @@
 # Intent: VIVA-49 scene schedules - a scene starts by itself once at its HH:MM on its days by the
 # hub's local clock, missed runs are skipped, the last scheduled result is kept in memory, and
-# music that already plays is kept while volume, source and lights are still set.
+# music that already plays is kept, with only its volume and the lights set.
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from beocontrol.scenes.apply import run_scene
-from beocontrol.scenes.models import Scene, SceneAction, SceneMusic, SceneSchedule
+from beocontrol.scenes.models import Scene, SceneAction, SceneMusic, SceneSchedule, SoundSettings
 from beocontrol.scenes.schedule import SceneScheduler
 from beocontrol.scenes.store import SceneStore
 
@@ -81,15 +81,6 @@ async def test_does_not_run_outside_its_time_and_days(tmp_path: Path, when: date
 
 
 @pytest.mark.asyncio
-async def test_disabled_times_do_not_run(tmp_path: Path) -> None:
-    off = SceneSchedule(time="07:00", days=[0], enabled=False)
-    scheduler, run = make_scheduler(tmp_path, [make_scene([off])], Clock(MONDAY))
-    scheduler.tick()
-    await scheduler.wait_idle()
-    assert run.await_count == 0
-
-
-@pytest.mark.asyncio
 async def test_failed_run_is_kept_as_the_last_result(tmp_path: Path) -> None:
     run = AsyncMock(side_effect=RuntimeError("bridge down"))
     scheduler, _ = make_scheduler(tmp_path, [make_scene([WEEKDAYS_7])], Clock(MONDAY), run)
@@ -120,16 +111,25 @@ class PlayingSpeaker:
     def __init__(self, playing: bool) -> None:
         self.playing = playing
         self.volume: int | None = None
+        self.changes: list[str] = []
         self.rebuild = AsyncMock()
 
     async def is_playing(self) -> bool:
+        if isinstance(self.playing, Exception):
+            raise self.playing
         return self.playing
 
     async def set_volume(self, volume: int) -> None:
         self.volume = volume
 
     async def set_source(self, source: str) -> None:
-        pass
+        self.changes.append(f"source {source}")
+
+    async def set_sound(self, bass, treble, balance) -> None:
+        self.changes.append("sound")
+
+    async def set_preset(self, preset: str) -> None:
+        self.changes.append(f"preset {preset}")
 
     async def rebuild_tidal_queue(self, track_ids, resume=False) -> None:
         await self.rebuild(track_ids, resume=resume)
@@ -140,7 +140,8 @@ def music_scene() -> Scene:
         [],
         hue_scene_id="hue-1",
         music=SceneMusic(speaker_id="kitchen", kind="albums", collection_id="a1", title="Kind of Blue"),
-        actions=[SceneAction(speaker_id="kitchen", volume=25)],
+        actions=[SceneAction(
+            speaker_id="kitchen", volume=25, source="tidal", sound=SoundSettings(bass=2, preset="warm"))],
     )
 
 
@@ -160,15 +161,18 @@ async def test_scheduled_run_keeps_music_that_is_playing_but_sets_volume_and_lig
     results, hue = await run_music_scene(speaker, keep=True)
     speaker.rebuild.assert_not_awaited()
     assert speaker.volume == 25
+    assert speaker.changes == []
     hue.activate_scene.assert_awaited_once_with("hue-1")
     assert [result.status for result in results] == ["ok", "ok", "skipped"]
 
 
 @pytest.mark.asyncio
-async def test_scheduled_run_starts_music_on_an_idle_speaker() -> None:
-    speaker = PlayingSpeaker(playing=False)
+@pytest.mark.parametrize("playing", [False, ConnectionError("status unreadable")])
+async def test_scheduled_run_starts_music_on_an_idle_or_unreadable_speaker(playing) -> None:
+    speaker = PlayingSpeaker(playing=playing)
     await run_music_scene(speaker, keep=True)
     speaker.rebuild.assert_awaited_once_with(["1", "2"], resume=False)
+    assert speaker.changes == ["source tidal", "sound", "preset warm"]
 
 
 @pytest.mark.asyncio
@@ -176,6 +180,7 @@ async def test_start_button_replaces_playing_music() -> None:
     speaker = PlayingSpeaker(playing=True)
     await run_music_scene(speaker, keep=False)
     speaker.rebuild.assert_awaited_once_with(["1", "2"], resume=False)
+    assert speaker.changes == ["source tidal", "sound", "preset warm"]
 
 
 def test_at_most_four_times_and_valid_time_and_days() -> None:
