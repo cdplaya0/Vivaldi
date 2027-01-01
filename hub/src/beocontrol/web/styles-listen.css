@@ -682,9 +682,13 @@
   grid-template-columns: minmax(0, 1fr) 92px;
 }
 
-.search-row input {
+/* The Listen page is also an .app-page, so this rule names .listen-screen and the field type to
+   outrank the light pages' shared field, which loads later and would make the field 44 px tall
+   with round corners that break its join with the Search button. */
+.listen-screen .search-row input[type="search"] {
   min-height: 56px;
   border-right: 0;
+  border-radius: 0;
 }
 
 .search-button {
