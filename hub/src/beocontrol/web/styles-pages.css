@@ -2156,7 +2156,8 @@ label.settings-row:hover {
   gap: 8px;
 }
 
-.sheet-form[hidden] {
+.sheet-form[hidden],
+.sheet-section[hidden] {
   display: none;
 }
 
