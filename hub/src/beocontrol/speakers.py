@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -313,7 +314,12 @@ class MozartSpeaker:
         await self.client.add_to_queue(item)
         self.status.source = "tidal"
 
-    async def rebuild_tidal_queue(self, track_ids: list[str], resume: bool) -> None:
+    async def rebuild_tidal_queue(
+        self,
+        track_ids: list[str],
+        resume: bool,
+        on_first_track: Callable[[], None] | None = None,
+    ) -> None:
         """Replace the queue: the speaker can only clear and add, so edits rebuild it.
 
         The first track starts immediately; with resume, it is seeked back to where
@@ -327,6 +333,8 @@ class MozartSpeaker:
                 position_ms = position if isinstance(position, int) else None
         await self.client.post_clear_queue(_request_timeout=STATUS_REQUEST_TIMEOUT_SECONDS)
         await self.play_tidal_track({"id": track_ids[0]})
+        if on_first_track:
+            on_first_track()
         for track_id in track_ids[1:]:
             await self.enqueue_tidal_track(track_id)
         if position_ms:
@@ -394,6 +402,10 @@ class GroupSpeaker:
     It has the surface of MozartSpeaker that the routes use. Playback starts on the leader,
     the first member that is online, and the other members join it over Beolink once it
     reports started, so the leader being off hands the lead to the next member.
+
+    Members are picked from their last known state, which /speakers and Listen's polls keep
+    fresh, so a call does not first ask every member for its state. A call that fails on one
+    member moves on to the next.
     """
 
     def __init__(self, group: SpeakerGroup, members: list[MozartSpeaker]) -> None:
@@ -433,7 +445,9 @@ class GroupSpeaker:
             {
                 "speaker_id": member.speaker_id,
                 "name": member.status.name or member.speaker_id,
+                "host": member.host,
                 "online": member.status.online,
+                "source": member.status.source,
                 "volume": member.status.volume,
             }
             for member in self.members
@@ -456,20 +470,37 @@ class GroupSpeaker:
         return self.update_status()
 
     async def _online_members(self) -> list[MozartSpeaker]:
-        await asyncio.gather(*(member.refresh() for member in self.members))
-        self.update_status()
         online = [member for member in self.members if member.status.online]
+        if not online:
+            # Nothing is known to be on, so ask before giving up.
+            await self.refresh()
+            online = [member for member in self.members if member.status.online]
         if not online:
             raise ConnectionError(f"No speaker in {self.group.name} is online")
         return online
 
-    async def leader(self) -> MozartSpeaker:
-        return (await self._online_members())[0]
+    async def _run(self, members: list[MozartSpeaker], action):
+        failure: Exception | None = None
+        for member in members:
+            try:
+                return await action(member)
+            except UPSTREAM_ERRORS as exc:
+                logger.warning("%s failed in %s; trying the next speaker", member.speaker_id, self.speaker_id)
+                member.status.online = False
+                failure = exc
+        assert failure is not None
+        raise failure
 
-    async def active(self) -> MozartSpeaker:
-        """The member running the music, which is the one to read and control."""
+    async def _on_leader(self, action):
+        """Run action on the first online member, or the next one when it fails."""
+        return await self._run(await self._online_members(), action)
+
+    async def _on_active(self, action):
+        """Run action on the member running the music, falling back to the others."""
         online = await self._online_members()
-        return self._playing_member(online) or online[0]
+        playing = self._playing_member(online)
+        ordered = ([playing] if playing else []) + [m for m in online if m is not playing]
+        return await self._run(ordered, action)
 
     def _schedule_join(self, leader: MozartSpeaker) -> None:
         """Join the other members in the background once the leader's playback starts.
@@ -496,13 +527,19 @@ class GroupSpeaker:
             return PlayTogetherResult(failed=[peer.jid for peer in peers])
 
     async def set_volume(self, volume: int) -> None:
-        # A pair sounds right only at one level on both speakers; a room group keeps each
-        # member's own level and follows the leader.
         targets = await self._online_members()
-        if self.group.kind == "group":
-            targets = targets[:1]
+        current = self.status.volume if self.status.volume is not None else volume
+        step = volume - current
+
+        def level(member: MozartSpeaker) -> int:
+            # A pair sounds right only at one level on both speakers. A room group moves
+            # every speaker by the same step and keeps the balance between them.
+            if self.group.kind == "pair" or member.status.volume is None:
+                return volume
+            return max(0, min(100, member.status.volume + step))
+
         results = await asyncio.gather(
-            *(member.set_volume(volume) for member in targets), return_exceptions=True
+            *(member.set_volume(level(member)) for member in targets), return_exceptions=True
         )
         failures = [result for result in results if isinstance(result, BaseException)]
         if len(failures) == len(results):
@@ -512,58 +549,70 @@ class GroupSpeaker:
         self.status.volume = volume
 
     async def set_source(self, source: str) -> None:
-        leader = await self.leader()
-        await leader.set_source(source)
+        async def start(leader: MozartSpeaker) -> None:
+            await leader.set_source(source)
+            self._schedule_join(leader)
+
+        await self._on_leader(start)
         self.status.source = source
-        self._schedule_join(leader)
 
     async def playback_command(self, command: str) -> None:
-        member = await self.active()
-        await member.playback_command(command)
-        if command == "play":
-            self._schedule_join(member)
+        async def send(member: MozartSpeaker) -> None:
+            await member.playback_command(command)
+            if command == "play":
+                self._schedule_join(member)
+
+        await self._on_active(send)
 
     async def seek_to_position(self, position_ms: int) -> None:
-        await (await self.active()).seek_to_position(position_ms)
+        await self._on_active(lambda member: member.seek_to_position(position_ms))
 
     async def get_repeat_mode(self) -> str:
-        return await (await self.active()).get_repeat_mode()
+        return await self._on_active(lambda member: member.get_repeat_mode())
 
     async def get_queue_settings(self) -> PlayQueueSettings:
-        return await (await self.active()).get_queue_settings()
+        return await self._on_active(lambda member: member.get_queue_settings())
 
     async def set_queue_settings(
         self, *, repeat: str | None = None, shuffle: bool | None = None
     ) -> PlayQueueSettings:
-        return await (await self.active()).set_queue_settings(repeat=repeat, shuffle=shuffle)
+        return await self._on_active(
+            lambda member: member.set_queue_settings(repeat=repeat, shuffle=shuffle)
+        )
 
     async def set_repeat_one(self, enabled: bool) -> str:
-        return await (await self.active()).set_repeat_one(enabled)
+        return await self._on_active(lambda member: member.set_repeat_one(enabled))
 
     async def get_queue_snapshot(
         self,
     ) -> tuple[list[SpeakerQueueItem], PlaybackContentMetadata | None, bool]:
-        return await (await self.active()).get_queue_snapshot()
+        return await self._on_active(lambda member: member.get_queue_snapshot())
 
     async def get_play_queue(self) -> tuple[list[SpeakerQueueItem], str | None, bool]:
-        return await (await self.active()).get_play_queue()
+        return await self._on_active(lambda member: member.get_play_queue())
 
     async def enqueue_tidal_track(self, track_id: str) -> None:
-        await (await self.active()).enqueue_tidal_track(track_id)
+        await self._on_active(lambda member: member.enqueue_tidal_track(track_id))
 
     async def play_tidal_track(self, track: dict[str, object]) -> None:
-        leader = await self.leader()
-        await leader.play_tidal_track(track)
+        async def start(leader: MozartSpeaker) -> None:
+            await leader.play_tidal_track(track)
+            self._schedule_join(leader)
+
+        await self._on_leader(start)
         self.status.source = "tidal"
-        self._schedule_join(leader)
 
     async def rebuild_tidal_queue(self, track_ids: list[str], resume: bool) -> None:
-        leader = await self.active() if resume else await self.leader()
-        await leader.rebuild_tidal_queue(track_ids, resume)
-        self._schedule_join(leader)
+        async def rebuild(leader: MozartSpeaker) -> None:
+            # The join starts with the first track, not after the whole queue is built.
+            await leader.rebuild_tidal_queue(
+                track_ids, resume, on_first_track=lambda: self._schedule_join(leader)
+            )
+
+        await (self._on_active(rebuild) if resume else self._on_leader(rebuild))
 
     async def tidal_now_playing(self) -> dict[str, object]:
-        state = await (await self.active()).tidal_now_playing()
+        state = await self._on_active(lambda member: member.tidal_now_playing())
         return {**state, "speaker_id": self.speaker_id}
 
     async def set_sound(self, bass: int | None, treble: int | None, balance: int | None) -> None:
@@ -573,7 +622,7 @@ class GroupSpeaker:
         await asyncio.gather(*(member.set_sound(bass, treble, balance) for member in targets))
 
     async def set_preset(self, preset: str) -> None:
-        await (await self.leader()).set_preset(preset)
+        await self._on_leader(lambda member: member.set_preset(preset))
 
 
 def _registry_play_together(raw: object) -> list[PlayTogetherPeer]:
@@ -754,6 +803,17 @@ class SpeakerManager:
     def get(self, speaker_id: str) -> MozartSpeaker | GroupSpeaker | None:
         return self.groups.get(speaker_id) or self.speakers.get(speaker_id)
 
+    def resolve(self, speaker_id: str) -> MozartSpeaker | GroupSpeaker | None:
+        """Like get, but a paired speaker's own id reads as its pair.
+
+        Scenes and the Lights setting saved before the pair name Bedroom L or R; they must
+        keep playing on Bedroom. The saved files are left as they are.
+        """
+        for group in self.groups.values():
+            if group.group.kind == "pair" and speaker_id in group.group.speaker_ids:
+                return group
+        return self.get(speaker_id)
+
     def create_group(
         self, speaker_ids: list[str], kind: GroupKind, name: str | None = None
     ) -> GroupSpeaker:
@@ -841,12 +901,18 @@ class SpeakerManager:
         self.persist()
 
     def _convert_choice(self, leader_id: str, member_ids: list[str]) -> None:
+        chosen = {leader_id, *member_ids}
+        if any(
+            group.group.kind == "pair" and chosen <= set(group.group.speaker_ids)
+            for group in self.groups.values()
+        ):
+            return  # the same speakers are already one pair
         if len(member_ids) == 1 and frozenset([leader_id, member_ids[0]]) not in self.split_pairs:
             try:
                 self.create_group([leader_id, member_ids[0]], "pair")
                 return
             except ValueError:
-                pass  # one of them is already in a pair: keep the link as a group
+                pass  # one of them is in another pair: keep the link as a group
         try:
             self.create_group([leader_id, *member_ids], "group")
         except ValueError:

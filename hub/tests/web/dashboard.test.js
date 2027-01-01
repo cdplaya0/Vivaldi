@@ -157,3 +157,11 @@ test("sleep timer sends the selected speaker and reports cancellation", async ()
   assert.match(h.element("#music-sleep-status").textContent, /cancelled/);
   assert.equal(h.element("#open-sleep-label").textContent, "Sleep timer");
 });
+
+test("a scene saved on one speaker of a pair names the pair on its card", () => {
+  const h = createHarness();
+  const speakers = [{speaker_id: "group-1", name: "Bedroom", members: [{speaker_id: "speaker-1"}, {speaker_id: "speaker-2"}]}];
+  const scene = {actions: [{speaker_id: "speaker-1"}], music: {speaker_id: "speaker-2"}};
+
+  assert.equal(h.run(`sceneRooms(${JSON.stringify(scene)}, ${JSON.stringify(speakers)})`), "Bedroom");
+});

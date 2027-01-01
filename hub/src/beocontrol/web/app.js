@@ -84,8 +84,15 @@ function speakerName(speaker) {
   return speaker.name || speaker.speaker_id;
 }
 
+// A speaker in a pair is not listed on its own; its sheet opens from the pair's sheet.
 function speakerById(speakerId) {
-  return speakerList.find(speaker => speaker.speaker_id === speakerId);
+  const listed = speakerList.find(speaker => speaker.speaker_id === speakerId);
+  if (listed) return listed;
+  for (const group of speakerList) {
+    const member = (group.members || []).find(item => item.speaker_id === speakerId);
+    if (member) return {...member, kind: "speaker", pairName: group.name};
+  }
+  return undefined;
 }
 
 const speakerSheet = document.querySelector("#speaker-sheet");
@@ -125,7 +132,9 @@ function openSpeakerSheet(speakerId) {
   const renameForm = document.querySelector("#speaker-rename-form");
   renameForm.dataset.renameForm = speaker.speaker_id;
   document.querySelector("#speaker-sheet-title").textContent = speakerName(speaker);
-  document.querySelector("#speaker-sheet-sub").textContent = speakerSubline(speaker);
+  document.querySelector("#speaker-sheet-sub").textContent = speaker.pairName
+    ? `${speakerSubline(speaker)} · in ${speaker.pairName}`
+    : speakerSubline(speaker);
   document.querySelector("#speaker-name-input").value = speakerName(speaker);
   document.querySelector("#speaker-sheet-host").textContent = speaker.host || "Unknown";
   speakerSheetStatus.textContent = "";
@@ -139,13 +148,15 @@ function openSpeakerSheet(speakerId) {
 function renderSpeakerSheetGroupParts(speaker) {
   const members = speaker.members || [];
   const isGroup = members.length > 0;
-  const partners = isGroup ? [] : speakerList.filter(other =>
+  const partners = isGroup || speaker.pairName ? [] : speakerList.filter(other =>
     other.speaker_id !== speaker.speaker_id && !(other.members || []).length);
   document.querySelector("#speaker-members").hidden = !isGroup;
-  document.querySelector("#speaker-members-list").innerHTML = members.map(member => `
+  document.querySelector("#speaker-members-list").innerHTML = members.map((member, index) => `
     <div class="settings-row speaker-member-row ${member.online ? "is-online" : "is-offline"}">
-      <span class="row-text"><span class="row-name">${escapeMarkup(member.name)}</span>
-        ${member.online ? "" : '<span class="row-sub">Offline</span>'}</span>
+      <button type="button" class="speaker-row-main" data-speaker-open="${escapeMarkup(member.speaker_id)}" aria-haspopup="dialog">
+        <span class="row-text"><span class="row-name">${escapeMarkup(member.name)}</span>
+          <span class="row-sub">${member.online ? (index === 0 ? "Leads" : "Follows") : "Offline"}</span></span>
+      </button>
       ${member.online ? `<input type="range" min="0" max="100" value="${member.volume ?? 0}" data-speaker="${escapeMarkup(member.speaker_id)}" aria-label="Volume for ${escapeMarkup(member.name)}">` : ""}
     </div>`).join("");
   const pairForm = document.querySelector("#speaker-pair-form");
@@ -173,6 +184,7 @@ document.addEventListener("change", async event => {
     return;
   }
 
+  const inSheet = Boolean(slider.closest("#speaker-sheet"));
   slider.disabled = true;
   try {
     await api(`/speakers/${encodeURIComponent(slider.dataset.speaker)}/volume?level=${slider.value}`, {
@@ -180,8 +192,16 @@ document.addEventListener("change", async event => {
       headers: {"X-BEO-TOKEN": token}
     });
     systemStatus.textContent = "";
+    // The attribute holds the level the speaker last took, to go back to after a failure.
+    slider.defaultValue = slider.value;
   } catch (error) {
-    systemStatus.textContent = `Could not update speaker volume: ${error.message}`;
+    const message = `Could not update speaker volume: ${error.message}`;
+    if (inSheet) {
+      speakerSheetStatus.textContent = message;
+      slider.value = slider.defaultValue;
+    } else {
+      systemStatus.textContent = message;
+    }
     await loadSpeakers();
   } finally {
     slider.disabled = false;

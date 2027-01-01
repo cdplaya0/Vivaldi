@@ -109,7 +109,6 @@ test("Pair asks the hub to pair with the chosen speaker, this speaker leading", 
   h.run('openSpeakerSheet("speaker-4")');
   h.element("#speaker-pair-select").value = "speaker-3";
   const form = h.element("#speaker-pair-form");
-  form.dataset.pairLeader = "speaker-4";
 
   let prevented = false;
   await h.fire("submit", {target: {closest: selector => selector === "#speaker-pair-form" ? form : null}, preventDefault: () => { prevented = true; }});
@@ -140,4 +139,43 @@ test("Split pair deletes the group and a failure keeps the sheet open with the r
   await failing.run("splitGroup()");
   assert.equal(failing.element("#speaker-sheet").open, true);
   assert.equal(failing.element("#speaker-sheet-status").textContent, "Could not split: Group not found");
+});
+
+test("the pair's sheet marks who leads and opens a member's own sheet with Details and Remove", async () => {
+  const withHosts = {...PAIR, members: PAIR.members.map((m, i) => ({...m, host: `10.0.0.${4 + i}`, source: i ? "beolink" : "tidal"}))};
+  const h = harness([withHosts, DEN]);
+  await h.run("loadSpeakers()");
+  h.run('openSpeakerSheet("group-1")');
+
+  const rows = h.element("#speaker-members-list").innerHTML;
+  assert.match(rows, /data-speaker-open="speaker-1"[\s\S]*Leads/);
+  assert.match(rows, /data-speaker-open="speaker-2"[\s\S]*Follows/);
+
+  h.run('openSpeakerSheet("speaker-2")');
+  assert.equal(h.element("#speaker-sheet-title").textContent, "Bedroom R");
+  assert.equal(h.element("#speaker-sheet-host").textContent, "10.0.0.5");
+  assert.equal(h.element("#speaker-remove").hidden, false);
+  assert.equal(h.element("#speaker-split").hidden, true);
+  assert.equal(h.element("#speaker-pair-form").hidden, true);
+  assert.equal(h.element("#speaker-details").hidden, false);
+  assert.equal(h.element("#speaker-sheet-sub").textContent, "Following another speaker · in Bedroom");
+});
+
+test("a failed member volume change in the sheet shows its reason there and puts the slider back", async () => {
+  const h = harness([PAIR]);
+  await h.run("loadSpeakers()");
+  h.run(`api = async url => {
+    if (url.includes("/volume")) throw new Error("Speaker unreachable");
+    return [${JSON.stringify(PAIR)}];
+  }`);
+  const slider = {
+    dataset: {speaker: "speaker-2"}, value: "80", defaultValue: "35", disabled: false,
+    closest: selector => (selector === "#speaker-sheet" ? {} : selector === "[data-speaker]" ? slider : null),
+  };
+
+  await h.fire("change", {target: slider});
+
+  assert.equal(h.element("#speaker-sheet-status").textContent, "Could not update speaker volume: Speaker unreachable");
+  assert.equal(slider.value, "35");
+  assert.equal(h.element("#system-status").textContent, "");
 });

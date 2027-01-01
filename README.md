@@ -96,7 +96,10 @@ already listening, using that member's own Beolink id. If the leader is off, the
 online member leads. Both speakers play the same full mix; this is not a left and right
 stereo pair made in the Bang & Olufsen app, which the speaker's API cannot create.
 
-A pair's volume sets both speakers to the same level. `GET /speakers` lists a pair once,
+A pair's volume sets both speakers to the same level; a group's volume moves each speaker by
+the same step. Scenes and the Lights setting saved on one speaker of a pair keep working: a
+paired speaker's own id reads as its pair, and the saved files are not rewritten. Open a pair's
+speaker from the pair's sheet for its address or to remove it, which also ends the pair. `GET /speakers` lists a pair once,
 with its members inside the entry and hidden from the list, so Listen's Play on, Settings,
 the sleep timer, the scene editor and Lights' Follow the music show **Bedroom** once. Its
 state is read from the member that plays its own source.

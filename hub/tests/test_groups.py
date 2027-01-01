@@ -3,9 +3,12 @@ speaker named Bedroom, and the groups core room groups build on: saved groups, a
 speaker acting on its leader and joining the other members over Beolink, Play together
 replaced by pairs and groups (VIVA-49, part stereo-pair)."""
 
+import asyncio
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -13,8 +16,13 @@ from fastapi import FastAPI
 from mozart_api.exceptions import ApiException
 
 from beocontrol import speakers as speakers_module
+from beocontrol.api.routes_scenes import create_scene_routes
 from beocontrol.api.routes_speakers import create_speaker_routes
+from beocontrol.hue import HueService
+from beocontrol.scenes.models import Scene
+from beocontrol.scenes.store import SceneStore
 from beocontrol.speakers import GroupSpeaker, MozartSpeaker, PlayTogetherPeer, SpeakerManager
+from beocontrol.tidal import TidalService
 
 JID_L = "6470.1200629.35836188@products.bang-olufsen.com"
 JID_R = "2714.1200304.26451293@products.bang-olufsen.com"
@@ -43,12 +51,17 @@ class FakeClient:
         self.queued: list[object] = []
         self.expanded: list[str] = []
         self.refuse_expand = False
+        self.events: list[str] = []
+        self.state_reads = 0
+        self.fail_queue = False
+        self.add_delay = 0.0
 
     def _require_online(self) -> None:
         if not self.online:
             raise OSError("unreachable")
 
     async def get_product_state(self, _request_timeout: float | None = None) -> SimpleNamespace:
+        self.state_reads += 1
         self._require_online()
         return SimpleNamespace(
             name=self.name,
@@ -79,6 +92,7 @@ class FakeClient:
         if self.refuse_expand:
             raise ApiException(status=500, reason="No active experience")
         self.expanded.append(jid)
+        self.events.append("expand")
         self.listeners.add(jid)
         follower = self.followers.get(jid)
         if follower is not None:
@@ -87,9 +101,16 @@ class FakeClient:
 
     async def add_to_queue(self, item: object, _request_timeout: float | None = None) -> None:
         self._require_online()
+        await asyncio.sleep(self.add_delay)
+        if self.fail_queue:
+            raise OSError("connection reset")
         self.queued.append(item)
+        self.events.append("queue")
         self.source = "tidal"
         self.state = "started"
+
+    async def post_clear_queue(self, _request_timeout: float | None = None) -> None:
+        self._require_online()
 
     async def post_playback_command(self, command: str) -> None:
         self._require_online()
@@ -261,14 +282,69 @@ async def test_a_pair_reads_its_state_from_the_member_playing_its_own_source(tmp
 
 
 @pytest.mark.asyncio
-async def test_a_room_group_sets_volume_on_the_leader_only(tmp_path: Path) -> None:
+async def test_a_room_group_moves_every_speaker_by_the_same_step(tmp_path: Path) -> None:
     manager, left, right = bedroom(tmp_path)
     manager.split_group("group-1")
-    manager.create_group(["speaker-1", "speaker-2"], "group", "Upstairs")
+    group = manager.create_group(["speaker-1", "speaker-2"], "group", "Upstairs")
+    await group.refresh()  # L at 20, R at 35
 
-    await manager.get("group-2").set_volume(50)
+    await group.set_volume(50)  # the leader goes up 30
+    assert (left.volume, right.volume) == (50, 65)
 
-    assert (left.volume, right.volume) == (50, 35)
+    await group.set_volume(90)  # a step of 40 stops R at 100, not above
+    assert (left.volume, right.volume) == (90, 100)
+
+
+@pytest.mark.asyncio
+async def test_a_call_does_not_read_every_members_state_first(tmp_path: Path) -> None:
+    manager, left, right = bedroom(tmp_path, r_online=False)
+    pair = manager.get("group-1")
+    await pair.refresh()
+    reads = (left.state_reads, right.state_reads)
+
+    for track in ("1", "2", "3"):
+        await pair.enqueue_tidal_track(track)
+
+    assert (left.state_reads, right.state_reads) == reads
+
+
+@pytest.mark.asyncio
+async def test_a_call_that_fails_on_the_leader_moves_on_to_the_next_member(tmp_path: Path) -> None:
+    manager, left, right = bedroom(tmp_path)
+    pair = manager.get("group-1")
+    await pair.refresh()
+    left.fail_queue = True
+
+    await pair.play_tidal_track({"id": "123"})
+
+    assert len(right.queued) == 1 and left.queued == []
+
+
+@pytest.mark.asyncio
+async def test_a_queue_rebuild_joins_the_other_speaker_when_the_first_track_starts(
+    tmp_path: Path,
+) -> None:
+    manager, left, right = bedroom(tmp_path)
+    pair = manager.get("group-1")
+    await pair.refresh()
+    left.add_delay = 0.03  # each add takes a moment, as on a real speaker
+
+    await pair.rebuild_tidal_queue(["1", "2", "3"], resume=False)
+    await pair._join_task
+
+    assert left.events == ["queue", "expand", "queue", "queue"]
+    assert right.source == "beolink"
+
+
+@pytest.mark.asyncio
+async def test_a_paired_speakers_own_id_reads_as_its_pair_for_saved_choices(tmp_path: Path) -> None:
+    manager, _left, _right = bedroom(tmp_path)
+
+    assert manager.resolve("speaker-2") is manager.get("group-1")
+    assert manager.resolve("group-1") is manager.get("group-1")
+    assert manager.get("speaker-2") is manager.speakers["speaker-2"]
+    manager.add("10.0.0.106", "Den")
+    assert manager.resolve("speaker-3") is manager.speakers["speaker-3"]
 
 
 @pytest.mark.asyncio
@@ -455,15 +531,18 @@ async def test_renaming_a_pair_through_the_speaker_route_keeps_the_members_names
 
 def registry_with_play_together(tmp_path: Path, saved: dict[str, list[dict[str, str]]]) -> Path:
     registry = tmp_path / "speakers.json"
+    speakers = [
+        ("speaker-1", "10.0.0.104", "Bedroom L"),
+        ("speaker-2", "10.0.0.105", "Bedroom R"),
+        ("speaker-3", "10.0.0.106", "Den"),
+        ("speaker-4", "10.0.0.107", "Kitchen"),
+    ]
     registry.write_text(
         json.dumps(
             [
-                {"speaker_id": "speaker-1", "host": "10.0.0.104", "name": "Bedroom L",
-                 **({"play_together": saved["speaker-1"]} if "speaker-1" in saved else {})},
-                {"speaker_id": "speaker-2", "host": "10.0.0.105", "name": "Bedroom R"},
-                {"speaker_id": "speaker-3", "host": "10.0.0.106", "name": "Den",
-                 **({"play_together": saved["speaker-3"]} if "speaker-3" in saved else {})},
-                {"speaker_id": "speaker-4", "host": "10.0.0.107", "name": "Kitchen"},
+                {"speaker_id": i, "host": host, "name": name,
+                 **({"play_together": saved[i]} if i in saved else {})}
+                for i, host, name in speakers
             ]
         ),
         encoding="utf-8",
@@ -547,3 +626,51 @@ async def test_the_play_together_routes_are_gone(tmp_path: Path) -> None:
         )
 
     assert (read.status_code, write.status_code) == (404, 404)
+
+
+@pytest.mark.asyncio
+async def test_a_play_together_choice_between_speakers_already_paired_adds_no_group(
+    tmp_path: Path,
+) -> None:
+    registry = registry_with_play_together(
+        tmp_path,
+        {"speaker-1": [{"jid": JID_R}], "speaker-2": [{"jid": JID_L}]},
+    )
+    manager = SpeakerManager((), registry, tmp_path / "groups.json")
+    four_speakers(manager)
+    manager.create_group(["speaker-1", "speaker-2"], "pair", "Bedroom")
+
+    await manager.set_up_groups()
+
+    assert [(g.group.name, g.group.kind) for g in manager.groups.values()] == [("Bedroom", "pair")]
+
+
+@pytest.mark.asyncio
+async def test_a_scene_saved_on_bedroom_l_plays_and_sets_volume_on_the_whole_pair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, left, right = bedroom(tmp_path)
+    tidal = TidalService("", "US", tmp_path / "tidal-auth.json")
+    monkeypatch.setattr(tidal, "collection_track_ids", AsyncMock(return_value=["1", "2"]))
+    store = SceneStore(tmp_path / "scenes.json")
+    now = datetime.now(UTC).isoformat()
+    store.save(
+        Scene(
+            id="evening", name="Evening", created_at=now, updated_at=now,
+            actions=[{"speaker_id": "speaker-1", "volume": 30}],
+            music={"speaker_id": "speaker-1", "kind": "albums", "collection_id": "a", "title": "A"},
+        )
+    )
+    app = FastAPI()
+    hue = HueService(tmp_path / "hue.json", manager.resolve)
+    app.include_router(create_scene_routes(store, manager, "secret", hue, tidal))
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        results = (await client.post("/scenes/evening/apply", headers={"X-BEO-TOKEN": "secret"})).json()
+    await tidal.close()
+
+    assert [item["status"] for item in results] == ["ok", "ok"]
+    assert (left.volume, right.volume) == (30, 30)
+    assert len(left.queued) == 2
+    await manager.get("group-1")._join_task
+    assert left.expanded == [JID_R]

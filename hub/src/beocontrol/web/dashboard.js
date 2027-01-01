@@ -14,7 +14,9 @@ let timerSaving = false;
 let musicTimerActive = false;
 
 function sceneRooms(scene, speakers) {
-  const names = new Map(speakers.map(speaker => [speaker.speaker_id, speaker.name || speaker.speaker_id]));
+  // A scene saved on one speaker of a pair still names the pair.
+  const names = new Map(speakers.flatMap(speaker => [speaker, ...(speaker.members || [])]
+    .map(entry => [entry.speaker_id, speaker.name || speaker.speaker_id])));
   const ids = scene.actions.map(action => action.speaker_id);
   if (scene.music) ids.push(scene.music.speaker_id);
   const rooms = [...new Set(ids.map(id => names.get(id) || id))];

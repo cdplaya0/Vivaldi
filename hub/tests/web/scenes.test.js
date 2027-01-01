@@ -145,3 +145,14 @@ test("saving keeps the schedule times and refuses a time with no day", () => {
   const noDay = {...state, schedules: [{time: "07:00", days: []}]};
   assert.match(build(noDay, "Wake").error, /at least one day/);
 });
+
+test("a scene saved on one speaker of a pair shows the pair's name and one included row", () => {
+  run(`sceneSpeakers = [{speaker_id: "group-1", name: "Bedroom", online: true,
+    members: [{speaker_id: "speaker-1"}, {speaker_id: "speaker-2"}]}]`);
+  const saved = {actions: [{speaker_id: "speaker-1", volume: 30}], music: null};
+
+  assert.equal(run('sceneSpeakerName("speaker-2")'), "Bedroom");
+  const rows = JSON.parse(JSON.stringify(run(`sceneEditorRows(${JSON.stringify(saved)})`)));
+  assert.deepEqual(rows.map(row => [row.speaker_id, row.name, row.included, row.volume]),
+    [["group-1", "Bedroom", true, 30]]);
+});

@@ -329,7 +329,8 @@ async function loadHue({full = true} = {}) {
     form.enabled.checked = status.sync.enabled;
     form.speaker_id.innerHTML = speakers.map(speaker => `
       <option value="${escapeMarkup(speaker.speaker_id)}"
-        ${speaker.speaker_id === status.sync.speaker_id ? "selected" : ""}>
+        ${speaker.speaker_id === status.sync.speaker_id ||
+          (speaker.members || []).some(member => member.speaker_id === status.sync.speaker_id) ? "selected" : ""}>
         ${escapeMarkup(speaker.name || speaker.speaker_id)}
       </option>`).join("");
     form.brightness.value = status.sync.brightness;

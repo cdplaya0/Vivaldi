@@ -34,7 +34,7 @@ tidal = TidalService(
 )
 hue = HueService(
     settings.hue_file,
-    manager.get,
+    manager.resolve,
     bpm_lookup=BpmLookup(tidal.track_isrc, settings.bpm_file),
 )
 sleep_timers = SleepTimer()
