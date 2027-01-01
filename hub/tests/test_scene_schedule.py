@@ -4,6 +4,7 @@
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -13,6 +14,7 @@ from beocontrol.scenes.apply import run_scene
 from beocontrol.scenes.models import Scene, SceneAction, SceneMusic, SceneSchedule, SoundSettings
 from beocontrol.scenes.schedule import SceneScheduler
 from beocontrol.scenes.store import SceneStore
+from beocontrol.speakers import MozartSpeaker
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 # 2026-01-05 is a Monday, so weekday() is 0.
@@ -208,3 +210,24 @@ def test_scene_file_without_schedules_still_loads(tmp_path: Path) -> None:
     path.write_text(json.dumps({"version": 1, "updated_at": stamp, "scenes": [scene]}), encoding="utf-8")
     loaded = SceneStore(path).get("old")
     assert loaded is not None and loaded.schedules == []
+
+
+class _FakeClient:
+    def __init__(self, state: str | None) -> None:
+        playback = SimpleNamespace(state=SimpleNamespace(value=state)) if state else None
+        self.product = SimpleNamespace(playback=playback)
+
+    async def get_product_state(self, **_kwargs):
+        return self.product
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("state", "playing"),
+    [("started", True), ("buffering", True), ("paused", False), ("stopped", False), ("idle", False), (None, False)],
+)
+async def test_speaker_counts_started_and_buffering_as_playing(state, playing) -> None:
+    # Source: live run on the Bedroom speaker missed a playing speaker; the Hue automations count buffering too.
+    speaker = MozartSpeaker("kitchen", "127.0.0.1")
+    speaker.client = _FakeClient(state)
+    assert await speaker.is_playing() is playing
