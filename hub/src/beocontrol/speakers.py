@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -130,6 +131,13 @@ class MozartSpeaker:
             logger.debug("Speaker %s refresh failed; marking offline", self.speaker_id, exc_info=True)
             self.status.online = False
         return self.status
+
+    async def is_playing(self) -> bool:
+        product = await self.client.get_product_state(_request_timeout=STATUS_REQUEST_TIMEOUT_SECONDS)
+        playback = getattr(product, "playback", None)
+        state = getattr(playback, "state", None)
+        # The same states the Hue automations and the player count as playing.
+        return re.fullmatch(r"play|playing|started|buffering", str(getattr(state, "value", "")), re.IGNORECASE) is not None
 
     async def set_volume(self, volume: int) -> None:
         await self.client.set_current_volume_level(VolumeLevel(level=volume))

@@ -1,4 +1,3 @@
-import logging
 import re
 from datetime import UTC, datetime
 
@@ -6,8 +5,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, StrictBool
 
 from ..hue import HueService
-from ..scenes.apply import apply_scene
-from ..scenes.models import HueSceneApplyResult, Scene, SceneApplyResult, SceneMusicApplyResult
+from ..scenes.apply import run_scene
+from ..scenes.models import Scene
+from ..scenes.schedule import SceneScheduler
 from ..scenes.store import SceneStore
 from ..speakers import SpeakerManager
 from ..tidal import TidalService
@@ -18,11 +18,11 @@ class SceneFavoriteRequest(BaseModel):
     favorite: StrictBool
 
 
-logger = logging.getLogger(__name__)
-
 
 def create_scene_routes(
-    store: SceneStore, manager: SpeakerManager, token: str, hue: HueService, tidal: TidalService
+    store: SceneStore, manager: SpeakerManager, token: str, hue: HueService,
+    tidal: TidalService,
+    scheduler: SceneScheduler | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/scenes", tags=["scenes"])
 
@@ -31,6 +31,10 @@ def create_scene_routes(
     @router.get("")
     async def list_scenes():
         return store.list()
+
+    @router.get("/scheduled-runs")
+    async def scheduled_runs():
+        return scheduler.last_runs() if scheduler else {}
 
     @router.post("", dependencies=[Depends(require_token)])
     async def create_scene(
@@ -66,40 +70,7 @@ def create_scene_routes(
         scene = store.get(scene_id)
         if scene is None:
             raise HTTPException(404, "Scene not found")
-        results: list[SceneApplyResult | HueSceneApplyResult | SceneMusicApplyResult] = list(
-            await apply_scene(scene, manager.get, manager.apply_grouping)
-        )
-        if scene.hue_scene_id:
-            try:
-                await hue.activate_scene(scene.hue_scene_id)
-                results.append(HueSceneApplyResult(hue_scene_id=scene.hue_scene_id, status="ok"))
-            except Exception as exc:
-                logger.exception("Could not activate Hue scene %s", scene.hue_scene_id)
-                results.append(
-                    HueSceneApplyResult(
-                        hue_scene_id=scene.hue_scene_id, status="error", message=str(exc)
-                    )
-                )
-        if scene.music:
-            music = scene.music
-            speaker = manager.get(music.speaker_id)
-            if speaker is None:
-                results.append(SceneMusicApplyResult(music_speaker_id=music.speaker_id, status="offline"))
-            else:
-                try:
-                    track_ids = await tidal.collection_track_ids(music.kind, music.collection_id)
-                    if not track_ids:
-                        raise ValueError("No playable tracks found")
-                    await speaker.rebuild_tidal_queue(track_ids, resume=False)
-                    results.append(SceneMusicApplyResult(music_speaker_id=music.speaker_id, status="ok"))
-                except Exception as exc:
-                    logger.exception("Could not start scene music on speaker %s", music.speaker_id)
-                    results.append(
-                        SceneMusicApplyResult(
-                            music_speaker_id=music.speaker_id, status="error", message=str(exc)
-                        )
-                    )
-        return results
+        return await run_scene(scene, manager.get, manager.apply_grouping, hue, tidal)
 
     @router.put("/{scene_id}/favorite", dependencies=[Depends(require_token)])
     async def favorite_scene(

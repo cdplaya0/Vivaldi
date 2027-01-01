@@ -145,6 +145,16 @@ Scenes can also start a Tidal album or playlist on a chosen speaker. Select from
 your saved library or search Tidal. Applying the scene replaces that speaker's
 queue with up to 100 tracks; the tracks are fetched before the queue is cleared.
 Music failures are reported separately from speaker and Hue actions.
+
+A scene can also start by itself. Its **Schedule** section (after Speakers in the scene
+sheet) takes up to four times, each with Mon to Sun day buttons; the card then shows a
+line such as "Weekdays 7:00 AM". The hub runs each time once a day at that minute by its
+own clock (set the NAS time zone), checking every 15 seconds, and it needs no Hue bridge
+to do so. Runs missed while the hub was off are skipped, not replayed. If the scene's music
+speaker is already playing, the scheduled run keeps that music but still sets volume
+and the Hue scene (it leaves source, sound and grouping alone, and treats a speaker that cannot report its state as playing); the Start button always replaces it. The last scheduled result
+is kept in memory (lost on restart) and a failed run shows on the card. These schedules
+are separate from the **Automations** on the Lights page, which only activate Hue scenes.
 The **Favorites** page provides one-touch scene actions and shortcuts to saved
 Tidal albums and playlists. The first page is shown; use Browse all for the
 complete paginated library.
