@@ -49,7 +49,8 @@ scheduler = SceneScheduler(
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     hue.start()
-    # Speakers that are off at start are paired at the next start, or by Pair with.
+    # Pairs by saved name even for a speaker that is off; only a Play together choice that
+    # names an unreachable speaker waits for the next start.
     await manager.set_up_groups()
     scheduler.start()
     yield
