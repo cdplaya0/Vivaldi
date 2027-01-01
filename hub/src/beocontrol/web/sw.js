@@ -9,6 +9,7 @@ const SHELL = [
   "/static/styles-pages.css",
   "/static/styles-focus.css",
   "/static/access-code.js",
+  "/static/speaker-pairs.js",
   "/static/app.js",
   "/static/scenes.js",
   "/static/hue.js",

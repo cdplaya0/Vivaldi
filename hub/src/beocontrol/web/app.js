@@ -151,11 +151,12 @@ function renderSpeakerSheetGroupParts(speaker) {
   const partners = isGroup || speaker.pairName ? [] : speakerList.filter(other =>
     other.speaker_id !== speaker.speaker_id && !(other.members || []).length);
   document.querySelector("#speaker-members").hidden = !isGroup;
-  document.querySelector("#speaker-members-list").innerHTML = members.map((member, index) => `
+  const leaderId = members.find(member => member.online)?.speaker_id;
+  document.querySelector("#speaker-members-list").innerHTML = members.map(member => `
     <div class="settings-row speaker-member-row ${member.online ? "is-online" : "is-offline"}">
       <button type="button" class="speaker-row-main" data-speaker-open="${escapeMarkup(member.speaker_id)}" aria-haspopup="dialog">
         <span class="row-text"><span class="row-name">${escapeMarkup(member.name)}</span>
-          <span class="row-sub">${member.online ? (index === 0 ? "Leads" : "Follows") : "Offline"}</span></span>
+          <span class="row-sub">${member.online ? (member.speaker_id === leaderId ? "Leads" : "Follows") : "Offline"}</span></span>
       </button>
       ${member.online ? `<input type="range" min="0" max="100" value="${member.volume ?? 0}" data-speaker="${escapeMarkup(member.speaker_id)}" aria-label="Volume for ${escapeMarkup(member.name)}">` : ""}
     </div>`).join("");

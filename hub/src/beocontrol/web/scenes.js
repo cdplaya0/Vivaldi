@@ -34,13 +34,8 @@ function sceneDotColor(name) {
   return `hsl(${hash} 55% 52%)`;
 }
 
-// A scene saved on one speaker of a pair still belongs to the pair.
-function sceneSpeakerHolds(speaker, speakerId) {
-  return speaker.speaker_id === speakerId || (speaker.members || []).some(member => member.speaker_id === speakerId);
-}
-
 function sceneSpeakerName(speakerId) {
-  const speaker = sceneSpeakers.find(item => sceneSpeakerHolds(item, speakerId));
+  const speaker = sceneSpeakers.find(item => speakerIsIn(item, speakerId));
   return speaker?.name || speakerId;
 }
 
@@ -312,12 +307,12 @@ function renderSceneSchedules() {
 
 function sceneEditorRows(scene) {
   const rows = sceneSpeakers.map(speaker => {
-    const action = scene?.actions.find(item => sceneSpeakerHolds(speaker, item.speaker_id));
+    const action = scene?.actions.find(item => speakerIsIn(speaker, item.speaker_id));
     return {speaker_id: speaker.speaker_id, name: speaker.name || speaker.speaker_id,
       included: Boolean(action), volume: action?.volume ?? null, original: action || {}};
   });
   for (const action of scene?.actions || []) {
-    if (!sceneSpeakers.some(speaker => sceneSpeakerHolds(speaker, action.speaker_id))) {
+    if (!sceneSpeakers.some(speaker => speakerIsIn(speaker, action.speaker_id))) {
       rows.push({speaker_id: action.speaker_id, name: `${action.speaker_id} (not configured)`,
         included: true, volume: action.volume ?? null, original: action});
     }

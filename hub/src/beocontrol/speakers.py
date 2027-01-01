@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+import aiohttp
 import httpx
 from mozart_api import MozartClient
 from mozart_api.models import (
@@ -396,6 +397,14 @@ class MozartSpeaker:
         raise NotImplementedError("Speaker grouping requires the Phase 0 Beolink API shape")
 
 
+# A member that cannot be reached is skipped; one that answers with a refusal is not off.
+UNREACHABLE_ERRORS: tuple[type[Exception], ...] = (
+    OSError,
+    aiohttp.ClientConnectionError,
+    httpx.TransportError,
+)
+
+
 class GroupSpeaker:
     """Several speakers used as one: a stereo pair or a room group.
 
@@ -403,9 +412,10 @@ class GroupSpeaker:
     the first member that is online, and the other members join it over Beolink once it
     reports started, so the leader being off hands the lead to the next member.
 
-    Members are picked from their last known state, which /speakers and Listen's polls keep
-    fresh, so a call does not first ask every member for its state. A call that fails on one
-    member moves on to the next.
+    Members are picked from their last known state, which reading /speakers, a pair's own
+    status, the sleep timer and a failed call keep current, so a call does not first ask every
+    member for its state. A call that cannot reach a member moves on to the next; a member that
+    answers with a refusal keeps the call.
     """
 
     def __init__(self, group: SpeakerGroup, members: list[MozartSpeaker]) -> None:
@@ -484,7 +494,7 @@ class GroupSpeaker:
         for member in members:
             try:
                 return await action(member)
-            except UPSTREAM_ERRORS as exc:
+            except UNREACHABLE_ERRORS as exc:
                 logger.warning("%s failed in %s; trying the next speaker", member.speaker_id, self.speaker_id)
                 member.status.online = False
                 failure = exc
@@ -604,10 +614,21 @@ class GroupSpeaker:
 
     async def rebuild_tidal_queue(self, track_ids: list[str], resume: bool) -> None:
         async def rebuild(leader: MozartSpeaker) -> None:
-            # The join starts with the first track, not after the whole queue is built.
-            await leader.rebuild_tidal_queue(
-                track_ids, resume, on_first_track=lambda: self._schedule_join(leader)
-            )
+            started = False
+
+            def first_track() -> None:
+                nonlocal started
+                started = True
+                # The join starts with the first track, not after the whole queue is built.
+                self._schedule_join(leader)
+
+            try:
+                await leader.rebuild_tidal_queue(track_ids, resume, on_first_track=first_track)
+            except UNREACHABLE_ERRORS as exc:
+                if started:
+                    # Rerunning from the start on another speaker would leave two queues.
+                    raise RuntimeError(f"{leader.speaker_id} went away while the queue was built") from exc
+                raise
 
         await (self._on_active(rebuild) if resume else self._on_leader(rebuild))
 

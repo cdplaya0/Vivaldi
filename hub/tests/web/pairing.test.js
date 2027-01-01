@@ -179,3 +179,14 @@ test("a failed member volume change in the sheet shows its reason there and puts
   assert.equal(slider.value, "35");
   assert.equal(h.element("#system-status").textContent, "");
 });
+
+test("the sheet says the first online member leads when the first listed one is off", async () => {
+  const lOff = {...PAIR, members: [{...PAIR.members[0], online: false}, PAIR.members[1]]};
+  const h = harness([lOff]);
+  await h.run("loadSpeakers()");
+  h.run('openSpeakerSheet("group-1")');
+
+  const rows = h.element("#speaker-members-list").innerHTML;
+  assert.match(rows, /Bedroom L<\/span>\s*<span class="row-sub">Offline/);
+  assert.match(rows, /Bedroom R<\/span>\s*<span class="row-sub">Leads/);
+});

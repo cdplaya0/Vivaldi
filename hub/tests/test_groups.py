@@ -54,9 +54,13 @@ class FakeClient:
         self.events: list[str] = []
         self.state_reads = 0
         self.fail_queue = False
+        self.fail_queue_after: int | None = None
+        self.attempts = 0
+        self.settings_reads = 0
         self.add_delay = 0.0
 
     def _require_online(self) -> None:
+        self.attempts += 1
         if not self.online:
             raise OSError("unreachable")
 
@@ -102,12 +106,19 @@ class FakeClient:
     async def add_to_queue(self, item: object, _request_timeout: float | None = None) -> None:
         self._require_online()
         await asyncio.sleep(self.add_delay)
-        if self.fail_queue:
+        if self.fail_queue or (
+            self.fail_queue_after is not None and len(self.queued) >= self.fail_queue_after
+        ):
             raise OSError("connection reset")
         self.queued.append(item)
         self.events.append("queue")
         self.source = "tidal"
         self.state = "started"
+
+    async def get_settings_queue(self, _request_timeout: float | None = None) -> SimpleNamespace:
+        self._require_online()
+        self.settings_reads += 1
+        return SimpleNamespace(repeat="sideways", shuffle=False)
 
     async def post_clear_queue(self, _request_timeout: float | None = None) -> None:
         self._require_online()
@@ -306,6 +317,50 @@ async def test_a_call_does_not_read_every_members_state_first(tmp_path: Path) ->
         await pair.enqueue_tidal_track(track)
 
     assert (left.state_reads, right.state_reads) == reads
+
+
+@pytest.mark.asyncio
+async def test_a_member_known_to_be_off_is_not_tried_again(tmp_path: Path) -> None:
+    manager, left, right = bedroom(tmp_path, l_online=False)
+    pair = manager.get("group-1")
+    await pair.refresh()
+    tried = left.attempts
+
+    for track in ("1", "2", "3"):
+        await pair.enqueue_tidal_track(track)
+
+    assert left.attempts == tried
+    assert len(right.queued) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_from_the_leader_stays_with_the_leader(tmp_path: Path) -> None:
+    manager, left, right = bedroom(tmp_path)
+    pair = manager.get("group-1")
+    await pair.refresh()
+
+    with pytest.raises(ValueError):
+        await pair.get_repeat_mode()  # the fake reports a repeat mode the hub does not know
+
+    assert (left.settings_reads, right.settings_reads) == (1, 0)
+    assert manager.speakers["speaker-1"].status.online is True
+
+
+@pytest.mark.asyncio
+async def test_a_rebuild_that_breaks_after_its_first_track_is_not_rerun_on_the_other_speaker(
+    tmp_path: Path,
+) -> None:
+    manager, left, right = bedroom(tmp_path)
+    pair = manager.get("group-1")
+    await pair.refresh()
+    left.fail_queue_after = 1
+
+    with pytest.raises(RuntimeError):
+        await pair.rebuild_tidal_queue(["1", "2", "3"], resume=False)
+    await pair._join_task
+
+    assert len(left.queued) == 1
+    assert right.queued == []
 
 
 @pytest.mark.asyncio

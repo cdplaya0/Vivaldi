@@ -15,11 +15,13 @@ let musicTimerActive = false;
 
 function sceneRooms(scene, speakers) {
   // A scene saved on one speaker of a pair still names the pair.
-  const names = new Map(speakers.flatMap(speaker => [speaker, ...(speaker.members || [])]
-    .map(entry => [entry.speaker_id, speaker.name || speaker.speaker_id])));
+  const nameOf = id => {
+    const speaker = speakers.find(item => speakerIsIn(item, id));
+    return speaker ? speaker.name || speaker.speaker_id : id;
+  };
   const ids = scene.actions.map(action => action.speaker_id);
   if (scene.music) ids.push(scene.music.speaker_id);
-  const rooms = [...new Set(ids.map(id => names.get(id) || id))];
+  const rooms = [...new Set(ids.map(nameOf))];
   if (scene.hue_scene_id) rooms.push("Lights");
   return rooms.join(", ");
 }
