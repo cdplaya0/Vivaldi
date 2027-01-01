@@ -201,10 +201,14 @@ async def test_speaker_queue_routes_and_current_position(tmp_path: Path) -> None
         assert unknown["current_found"] is False
         assert len(unknown["items"]) == 4
         speaker.current = "current"
-        speaker.extra = 51
+        speaker.extra = 120
         limited = (await client.get(path)).json()
-        assert len(limited["items"]) == 50
+        assert len(limited["items"]) == 99
+        assert limited["upcoming_total"] == 122
+        assert limited["keep_limit"] == 100
+        assert limited["current_queue_id"] == "current"
         assert limited["truncated"] is True
+        assert limited["editable"] is False
         speaker.fail = True
         failure = await client.get(path)
         assert failure.status_code == 502
@@ -640,3 +644,57 @@ async def test_seek_route_requires_token_and_seeks_to_requested_position(
     else:
         assert speaker.seek_position is None
     await tidal.close()
+
+
+@pytest.mark.asyncio
+async def test_save_queue_as_playlist_sends_playing_song_and_up_next(tmp_path: Path) -> None:
+    """Save as playlist (VIVA-49 queue_edit plan): playing song plus Up Next, Tidal songs only."""
+    saved: list[tuple[str, list[str]]] = []
+
+    class FakeTidal(TidalService):
+        async def save_tracks_as_playlist(self, name: str, track_ids: list[str]) -> dict[str, object]:
+            saved.append((name, track_ids))
+            return {"playlist": {"id": "p1", "name": name}, "added": len(track_ids),
+                    "requested": len(track_ids), "failure": None}
+
+    class FakeSpeaker(MozartSpeaker):
+        def __init__(self) -> None:
+            super().__init__("speaker-1", "127.0.0.1")
+            self.current: str | None = "c"
+
+        async def get_play_queue(self) -> tuple[list[SpeakerQueueItem], str | None, bool]:
+            return [
+                SpeakerQueueItem(queueId="p", source="tidal", sourceInternalId="10"),
+                SpeakerQueueItem(queueId="c", source="tidal", sourceInternalId="11"),
+                SpeakerQueueItem(queueId="n", source="tidal", sourceInternalId="12"),
+                SpeakerQueueItem(queueId="r", source="radio", sourceInternalId="x"),
+                SpeakerQueueItem(queueId="m", source="tidal", sourceInternalId="13"),
+            ], self.current, False
+
+    class FakeSpeakerManager(SpeakerManager):
+        def __init__(self, speaker: FakeSpeaker) -> None:
+            self.speaker = speaker
+
+        def get(self, speaker_id: str) -> MozartSpeaker | None:
+            return self.speaker if speaker_id == "speaker-1" else None
+
+    speaker = FakeSpeaker()
+    app = FastAPI()
+    app.include_router(
+        create_tidal_routes(FakeTidal("", "US", tmp_path / "auth.json"), FakeSpeakerManager(speaker), "token")
+    )
+    path = "/speakers/speaker-1/playback/queue/playlist"
+    headers = {"X-BEO-TOKEN": "token"}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        assert (await client.post(path, json={"name": "Mix"})).status_code == 401
+        response = await client.post(path, headers=headers, json={"name": "Up Next, 2027-01-05"})
+        assert response.status_code == 200
+        body = response.json()
+        assert saved == [("Up Next, 2027-01-05", ["11", "12", "13"])]
+        assert body["added"] == 3
+        assert body["skipped"] == 1
+        assert body["truncated"] is False
+        speaker.current = None
+        assert (await client.post(path, headers=headers, json={"name": "Mix"})).status_code == 422

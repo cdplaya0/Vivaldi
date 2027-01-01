@@ -143,7 +143,13 @@
           <div class="queue-content">
             <div class="queue-heading">
               <h2 id="queue-title">Up Next</h2>
-              <button id="queue-close" class="outline-button" type="button">Close</button>
+              <div class="queue-heading-actions">
+                <button id="queue-edit" class="outline-button" type="button" disabled>Edit</button>
+                <button id="queue-save-playlist" class="outline-button" type="button" disabled>Save as playlist</button>
+                <button id="queue-cancel" class="outline-button" type="button" hidden>Cancel</button>
+                <button id="queue-done" class="outline-button queue-done" type="button" hidden>Done</button>
+                <button id="queue-close" class="outline-button" type="button">Close</button>
+              </div>
             </div>
             <div class="queue-options" aria-label="Queue settings">
               <button id="queue-shuffle" type="button" aria-pressed="false" disabled>Shuffle</button>
@@ -152,6 +158,20 @@
             <p id="queue-status" role="status"></p>
             <ol id="queue-list"></ol>
           </div>
+        </dialog>
+        <dialog id="queue-save-dialog" aria-labelledby="queue-save-title">
+          <form class="queue-content" id="queue-save-form" method="dialog">
+            <h2 id="queue-save-title">Save as playlist</h2>
+            <label for="queue-save-name">Name</label>
+            <input id="queue-save-name" type="text" maxlength="250" required autocomplete="off">
+            <p id="queue-save-count" class="queue-save-count"></p>
+            <p id="queue-save-status" role="status"></p>
+            <div class="queue-heading-actions">
+              <a id="queue-save-reconnect" class="outline-button" href="/tidal/connect" hidden>Reconnect Tidal</a>
+              <button id="queue-save-cancel" class="outline-button" type="button">Close</button>
+              <button id="queue-save-submit" class="outline-button queue-done" type="submit">Save</button>
+            </div>
+          </form>
         </dialog>
         <dialog id="collection-dialog" aria-labelledby="collection-title">
           <div class="queue-content">
@@ -679,7 +699,8 @@
   <script src="/static/hue.js?v=9"></script>
   <script src="/static/tidal-core.js?v=2"></script>
   <script src="/static/tidal-playback.js?v=2"></script>
-  <script src="/static/tidal-queue.js?v=1"></script>
+  <script src="/static/tidal-queue-edit.js?v=1"></script>
+  <script src="/static/tidal-queue.js?v=2"></script>
   <script src="/static/tidal-album-view.js?v=2"></script>
   <script src="/static/tidal-now-playing.js?v=2"></script>
   <script src="/static/tidal-collections.js?v=1"></script>

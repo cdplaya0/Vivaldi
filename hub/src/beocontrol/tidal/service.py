@@ -29,6 +29,9 @@ TIDAL_SCOPES = (
     "playlists.read",
     "playlists.write",
 )
+# Tidal's v2 playlist items call is documented for 20 per request in the sources
+# we found; larger batches are not relied on.
+PLAYLIST_ADD_BATCH = 20
 CALLBACK_URI = "http://localhost:8000/tidal/callback"
 
 
@@ -406,6 +409,36 @@ class TidalService:
             f"/playlists/{quote(playlist_id, safe='')}/relationships/items",
             json_body={"data": [{"id": track_id, "type": "tracks"}]},
         )
+
+    async def add_tracks_to_playlist(self, playlist_id: str, track_ids: list[str]) -> None:
+        for offset in range(0, len(track_ids), PLAYLIST_ADD_BATCH):
+            batch = track_ids[offset : offset + PLAYLIST_ADD_BATCH]
+            await self._account_request(
+                "POST",
+                f"/playlists/{quote(playlist_id, safe='')}/relationships/items",
+                json_body={"data": [{"id": track_id, "type": "tracks"} for track_id in batch]},
+            )
+
+    async def save_tracks_as_playlist(
+        self, name: str, track_ids: list[str]
+    ) -> dict[str, object]:
+        """Create a new playlist and fill it batch by batch.
+
+        A failure after the playlist exists is returned, not raised, so the caller
+        can say how many songs made it in; creating the playlist still raises.
+        """
+        playlist = await self.create_playlist(name)
+        added = 0
+        failure: str | None = None
+        for offset in range(0, len(track_ids), PLAYLIST_ADD_BATCH):
+            batch = track_ids[offset : offset + PLAYLIST_ADD_BATCH]
+            try:
+                await self.add_tracks_to_playlist(str(playlist["id"]), batch)
+            except (httpx.HTTPError, PermissionError, RuntimeError) as exc:
+                failure = str(exc)
+                break
+            added += len(batch)
+        return {"playlist": playlist, "added": added, "requested": len(track_ids), "failure": failure}
 
     async def add_track_to_favorites(self, track_id: str) -> None:
         await self._account_request(

@@ -45,6 +45,10 @@ Search requires a Tidal Developer API client ID and an authorized account.
 Playback on a Balance also requires the speaker to be reachable by the hub and
 signed in to Tidal through the Bang & Olufsen app.
 Album, playlist and artist search, detail pages, Up Next queue viewing and editing
-(by rebuilding the speaker's Tidal queue), seeking, and collection and playlist
+(edit mode, applied by one rebuild of the speaker's Tidal queue at Done, keeping
+the playing song plus at most 99 upcoming songs), Save as playlist (creates a new
+Tidal playlist through `POST /playlists` and adds items 20 per request to
+`/playlists/{id}/relationships/items`; it needs the `playlists.write` scope, so an
+older login must reconnect), seeking, and collection and playlist
 writes are also implemented; see the README. Broader hardware playback testing
 remains follow-up work.

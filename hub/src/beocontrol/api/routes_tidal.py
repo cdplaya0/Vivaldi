@@ -49,9 +49,19 @@ class QueueTrackRequest(BaseModel):
     id: str = Field(pattern=r"^\d+$")
 
 
+# One rebuild keeps the playing song plus at most 99 upcoming songs.
+QUEUE_KEEP_LIMIT = 100
+
+
 class RebuildQueueRequest(BaseModel):
-    track_ids: list[Annotated[str, Field(pattern=r"^\d+$")]] = Field(min_length=1, max_length=100)
+    track_ids: list[Annotated[str, Field(pattern=r"^\d+$")]] = Field(
+        min_length=1, max_length=QUEUE_KEEP_LIMIT
+    )
     resume: bool = False
+
+
+class QueuePlaylistRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=250)
 
 
 class PlaylistRequest(BaseModel):
@@ -380,7 +390,7 @@ def create_tidal_routes(
             None,
         )
         upcoming = items[current_index + 1 :] if current_index is not None else items
-        shown = upcoming[:50]
+        shown = upcoming[: QUEUE_KEEP_LIMIT - 1]
         track_ids = [
             item.source_internal_id
             for item in shown
@@ -401,13 +411,14 @@ def create_tidal_routes(
             ),
             "editable": (
                 current_index is not None
-                and not truncated
-                and len(upcoming) <= len(shown)
                 and all(
                     item.source.lower() == "tidal" and (item.source_internal_id or "").isdigit()
-                    for item in [items[current_index], *upcoming]
+                    for item in [items[current_index], *shown]
                 )
             ),
+            "current_queue_id": current_id if current_index is not None else None,
+            "upcoming_total": len(upcoming),
+            "keep_limit": QUEUE_KEEP_LIMIT,
             "truncated": truncated or len(upcoming) > len(shown),
             "items": [
                 {
@@ -424,6 +435,38 @@ def create_tidal_routes(
             ],
             "repeat": settings.repeat,
             "shuffle": settings.shuffle,
+        }
+
+    @router.post(
+        "/speakers/{speaker_id}/playback/queue/playlist", dependencies=[Depends(require_token)]
+    )
+    async def save_queue_as_playlist(speaker_id: str, request: QueuePlaylistRequest):
+        speaker = speakers.get(speaker_id)
+        if speaker is None:
+            raise HTTPException(404, "Speaker not found")
+        try:
+            items, current_id, truncated = await speaker.get_play_queue()
+        except UPSTREAM_ERRORS as exc:
+            logger.warning("Could not read speaker queue", exc_info=True)
+            raise HTTPException(502, f"Could not read speaker queue: {exc}") from exc
+        current_index = next(
+            (index for index, item in enumerate(items) if item.queue_id == current_id), None
+        )
+        if current_index is None:
+            raise HTTPException(422, "The playing song could not be found in the speaker queue")
+        wanted = items[current_index:]
+        track_ids = [
+            item.source_internal_id
+            for item in wanted
+            if item.source.lower() == "tidal" and (item.source_internal_id or "").isdigit()
+        ]
+        if not track_ids:
+            raise HTTPException(422, "Up Next has no Tidal songs to save")
+        result = await account_action(tidal.save_tracks_as_playlist(request.name, track_ids))
+        return {
+            **result,
+            "skipped": len(wanted) - len(track_ids),
+            "truncated": truncated,
         }
 
     @router.put(

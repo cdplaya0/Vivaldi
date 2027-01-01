@@ -199,10 +199,20 @@ sets repeat to none. Other queue settings are preserved.
 **Up Next** shows the selected speaker's queue, with shuffle and repeat-all
 controls. Search results can be added to that queue; Next and Previous follow
 the speaker's queue rather than the browser's search results. The list shows
-up to 50 upcoming entries and reports when it is incomplete. The Up Next dialog
-can move, remove and jump to tracks only when the whole queue is visible, every
-entry is a Tidal track and the queue was read completely; the hub does this by
-rebuilding the speaker's Tidal queue, as the speaker has no per-item edit call.
+up to 99 upcoming entries and reports when it is incomplete. **Edit** opens edit
+mode when every visible entry is a Tidal track: each row gets a drag handle
+(touch and mouse), Move up and Move down buttons for keyboards, and a remove
+button. Nothing changes on the speaker until **Done**, which rebuilds the queue
+once; **Cancel** discards the edits. If the playing song changed while you
+edited, Done drops the songs before it. The speaker has no per-item edit call,
+so a rebuild clears the queue and adds the songs again. One rebuild keeps the
+playing song plus at most 99 upcoming songs; a longer Up Next shows a notice
+before Done and the rest are not kept.
+**Save as playlist** in the Up Next header opens a sheet with a Name (default
+"Up Next, <date>") and the song count, then creates a new Tidal playlist holding
+the playing song and all of Up Next (up to the 1000 entries the hub reads),
+adding tracks 20 per request. Non-Tidal entries are left out and the result
+says so. A Tidal login without playlist write access shows **Reconnect Tidal**.
 **Swipe mode** shows the current track and neighboring queue entries with artwork.
 Swipe left to play the next track or right to play the previous track. Shuffle
 and repeat can change the actual playback order. Tap the screen to reveal

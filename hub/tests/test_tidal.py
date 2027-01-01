@@ -714,3 +714,54 @@ async def test_seek_to_position_uses_milliseconds() -> None:
     await speaker.seek_to_position(90500)
 
     assert positions == [90500]
+
+
+@pytest.mark.asyncio
+async def test_save_tracks_as_playlist_adds_in_batches_and_reports_a_failed_batch(
+    tmp_path: Path,
+) -> None:
+    """Up Next, saved as a playlist (VIVA-49 queue_edit plan): batches of 20, partial result."""
+    adds: list[int] = []
+    fail_on_call = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/v2/playlists":
+            return httpx.Response(
+                201,
+                json={"data": {"id": "p9", "type": "playlists", "attributes": {"name": "Mix"}}},
+            )
+        body = json.loads(request.content)
+        adds.append(len(body["data"]))
+        if len(adds) == fail_on_call:
+            return httpx.Response(429, json={"errors": []})
+        return httpx.Response(201)
+
+    token_file = tmp_path / "auth.json"
+    token_file.write_text(
+        json.dumps(
+            {
+                "access_token": "access",
+                "refresh_token": "refresh",
+                "expires_at": time.time() + 3600,
+                "granted_scopes": list(TIDAL_SCOPES),
+            }
+        ),
+        encoding="utf-8",
+    )
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    service = TidalService("client-id", "US", token_file, client)
+    track_ids = [str(1000 + index) for index in range(45)]
+
+    result = await service.save_tracks_as_playlist("Mix", track_ids)
+    assert adds == [20, 20, 5]
+    assert result["added"] == 45
+    assert result["requested"] == 45
+    assert result["failure"] is None
+    assert result["playlist"] == {"id": "p9", "name": "Mix", "description": ""}
+
+    adds.clear()
+    fail_on_call = 2
+    partial = await service.save_tracks_as_playlist("Mix", track_ids)
+    assert partial["added"] == 20
+    assert partial["failure"] and "429" in partial["failure"]
+    await client.aclose()
