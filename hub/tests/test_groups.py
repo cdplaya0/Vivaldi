@@ -729,3 +729,65 @@ async def test_a_scene_saved_on_bedroom_l_plays_and_sets_volume_on_the_whole_pai
     assert len(left.queued) == 2
     await manager.get("group-1")._join_task
     assert left.expanded == [JID_R]
+
+
+# Scheduled scenes on the pair (VIVA-49 parts stereo-pair and scene-schedules: a scene saved on
+# Bedroom L runs on Bedroom, and a scheduled run keeps music that plays). The stale follower is
+# what the real Bedroom speakers reported after L stopped: R still started over Beolink on L.
+def wake_up() -> Scene:
+    now = datetime.now(UTC).isoformat()
+    return Scene(
+        id="wake-up", name="Wake up", created_at=now, updated_at=now,
+        actions=[{"speaker_id": "speaker-1", "volume": 30}],
+        music={"speaker_id": "speaker-1", "kind": "albums", "collection_id": "a", "title": "A"},
+    )
+
+
+async def run_on_schedule(manager: SpeakerManager, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    from beocontrol import main
+
+    tidal = AsyncMock()
+    tidal.collection_track_ids.return_value = ["1", "2"]
+    monkeypatch.setattr(main, "manager", manager)
+    monkeypatch.setattr(main, "hue", AsyncMock())
+    monkeypatch.setattr(main, "tidal", tidal)
+    return [result.status for result in await main.run_scheduled_scene(wake_up())]
+
+
+@pytest.mark.asyncio
+async def test_a_scheduled_scene_on_bedroom_l_starts_music_on_the_pair_past_a_stale_follower(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, left, right = bedroom(tmp_path)
+    left.source, left.state, left.listeners = "tidal", "stopped", {JID_R}
+    right.source, right.state = "beolink", "started"
+
+    statuses = await run_on_schedule(manager, monkeypatch)
+
+    assert statuses == ["ok", "ok"]
+    assert len(left.queued) == 2
+    assert (left.volume, right.volume) == (30, 30)
+
+
+@pytest.mark.asyncio
+async def test_a_scheduled_scene_keeps_the_music_the_pair_plays_and_sets_its_volume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, left, right = bedroom(tmp_path)
+    left.source, left.state, left.listeners = "tidal", "started", {JID_R}
+    right.source, right.state = "beolink", "started"
+
+    statuses = await run_on_schedule(manager, monkeypatch)
+
+    assert statuses == ["ok", "skipped"]
+    assert left.queued == []
+    assert (left.volume, right.volume) == (30, 30)
+
+
+@pytest.mark.asyncio
+async def test_a_member_following_a_speaker_outside_the_pair_counts_as_playing(tmp_path: Path) -> None:
+    manager, left, right = bedroom(tmp_path)
+    left.source, left.state = "tidal", "stopped"
+    right.source, right.state = "beolink", "started"
+
+    assert await manager.get("group-1").is_playing() is True

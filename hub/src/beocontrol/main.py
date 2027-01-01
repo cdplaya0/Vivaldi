@@ -13,7 +13,8 @@ from .api.routes_tidal import create_tidal_routes
 from .bpm import BpmLookup
 from .config import get_settings
 from .hue import HueService
-from .scenes.apply import run_scene
+from .scenes.apply import SceneResult, run_scene
+from .scenes.models import Scene
 from .scenes.schedule import SceneScheduler
 from .scenes.store import SceneStore
 from .sleep_timer import SleepTimer
@@ -38,12 +39,16 @@ hue = HueService(
     bpm_lookup=BpmLookup(tidal.track_isrc, settings.bpm_file),
 )
 sleep_timers = SleepTimer()
-scheduler = SceneScheduler(
-    store,
-    lambda scene: run_scene(
-        scene, manager.get, manager.apply_grouping, hue, tidal, keep_playing_music=True
-    ),
-)
+
+
+async def run_scheduled_scene(scene: Scene) -> list[SceneResult]:
+    # resolve, not get: a scene saved on Bedroom L before the pair must run on the pair.
+    return await run_scene(
+        scene, manager.resolve, manager.apply_grouping, hue, tidal, keep_playing_music=True
+    )
+
+
+scheduler = SceneScheduler(store, run_scheduled_scene)
 
 
 @asynccontextmanager

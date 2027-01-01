@@ -133,12 +133,19 @@ class MozartSpeaker:
             self.status.online = False
         return self.status
 
-    async def is_playing(self) -> bool:
+    async def playback_state(self) -> tuple[bool, str | None]:
+        """Whether this speaker plays, and the id of the source it plays from."""
         product = await self.client.get_product_state(_request_timeout=STATUS_REQUEST_TIMEOUT_SECONDS)
         playback = getattr(product, "playback", None)
         state = getattr(playback, "state", None)
+        source = getattr(getattr(playback, "source", None), "id", None)
         # The same states the Hue automations and the player count as playing.
-        return re.fullmatch(r"play|playing|started|buffering", str(getattr(state, "value", "")), re.IGNORECASE) is not None
+        playing = re.fullmatch(r"play|playing|started|buffering", str(getattr(state, "value", "")), re.IGNORECASE)
+        return playing is not None, source
+
+    async def is_playing(self) -> bool:
+        playing, _source = await self.playback_state()
+        return playing
 
     async def set_volume(self, volume: int) -> None:
         await self.client.set_current_volume_level(VolumeLevel(level=volume))
@@ -478,6 +485,28 @@ class GroupSpeaker:
     async def refresh(self) -> SpeakerStatus:
         await asyncio.gather(*(member.refresh() for member in self.members))
         return self.update_status()
+
+    async def is_playing(self) -> bool:
+        """True when a member plays its own source, or follows a speaker outside this group.
+
+        A member listening to another member over Beolink keeps reporting started after
+        that member stops, so such a follower does not count.
+        """
+        online = await self._online_members()
+        states = await asyncio.gather(*(member.playback_state() for member in online))
+        if any(playing and source != "beolink" for playing, source in states):
+            return True
+        followers = [m for m, (playing, source) in zip(online, states) if playing and source == "beolink"]
+        if not followers:
+            return False
+        heard_inside: set[str] = set()
+        for member, (_playing, source) in zip(online, states):
+            if source != "beolink":
+                heard_inside |= await member._listener_jids()
+        for follower in followers:
+            if await follower.beolink_jid() not in heard_inside:
+                return True
+        return False
 
     async def _online_members(self) -> list[MozartSpeaker]:
         online = [member for member in self.members if member.status.online]
