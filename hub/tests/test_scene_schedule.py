@@ -180,7 +180,6 @@ async def test_scheduled_run_starts_music_on_an_idle_speaker() -> None:
 
 @pytest.mark.asyncio
 async def test_scheduled_run_leaves_a_speaker_alone_when_its_state_cannot_be_read() -> None:
-    # Source: the captain chose to count no answer as playing (review question, VIVA-52).
     speaker = PlayingSpeaker(playing=ConnectionError("status unreadable"))
     await run_music_scene(speaker, keep=True)
     speaker.rebuild.assert_not_awaited()
