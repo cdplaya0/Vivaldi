@@ -25,6 +25,7 @@ store = SceneStore(settings.scenes_file)
 manager = SpeakerManager(
     settings.speaker_hosts,
     settings.speakers_file,
+    settings.groups_file,
 )
 tidal = TidalService(
     settings.tidal_client_id,
@@ -48,6 +49,8 @@ scheduler = SceneScheduler(
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     hue.start()
+    # Speakers that are off at start are paired at the next start, or by Pair with.
+    await manager.set_up_groups()
     scheduler.start()
     yield
     await scheduler.close()
