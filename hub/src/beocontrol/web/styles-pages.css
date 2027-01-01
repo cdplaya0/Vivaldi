@@ -2210,6 +2210,10 @@ label.settings-row:hover {
 .speaker-member-row input[type="range"] {
   flex: 1;
   min-width: 0;
+  height: 28px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .sheet-fold summary {
