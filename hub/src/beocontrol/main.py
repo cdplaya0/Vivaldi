@@ -44,7 +44,7 @@ sleep_timers = SleepTimer()
 async def run_scheduled_scene(scene: Scene) -> list[SceneResult]:
     # resolve, not get: a scene saved on Bedroom L before the pair must run on the pair.
     return await run_scene(
-        scene, manager.resolve, manager.apply_grouping, hue, tidal, keep_playing_music=True
+        scene, manager.resolve, hue, tidal, keep_playing_music=True
     )
 
 

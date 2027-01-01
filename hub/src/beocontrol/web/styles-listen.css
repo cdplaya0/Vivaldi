@@ -559,7 +559,8 @@
 
 /* The open list cannot show the page through the see-through field, so its options carry their
    own dark background. */
-.listen-screen .speaker-select-control select option {
+.listen-screen .speaker-select-control select option,
+.listen-screen .speaker-select-control select optgroup {
   background: #202125;
   color: #fff;
 }

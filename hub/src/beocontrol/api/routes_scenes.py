@@ -70,7 +70,7 @@ def create_scene_routes(
         scene = store.get(scene_id)
         if scene is None:
             raise HTTPException(404, "Scene not found")
-        return await run_scene(scene, manager.resolve, manager.apply_grouping, hue, tidal)
+        return await run_scene(scene, manager.resolve, hue, tidal)
 
     @router.put("/{scene_id}/favorite", dependencies=[Depends(require_token)])
     async def favorite_scene(

@@ -13,6 +13,7 @@ class SoundSettings(BaseModel):
     preset: str | None = None
 
 
+# Saved scenes may still carry a grouping; it is kept in the file but nothing applies it.
 class Grouping(BaseModel):
     leader_id: str
     member_ids: list[str] = Field(default_factory=list)

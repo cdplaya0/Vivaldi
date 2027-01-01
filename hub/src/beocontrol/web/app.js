@@ -70,7 +70,9 @@ function speakerSubline(speaker) {
   if (!speaker.online) return "Offline";
   const source = speaker.source;
   let state = "Idle";
-  if (source === "beolink") state = "Following another speaker";
+  if (source === "beolink") {
+    state = speaker.following ? `Playing with ${speaker.following}` : "Following another speaker";
+  }
   else if (source && source !== "No active source") state = `Playing ${sourceNames[source] || source}`;
   const members = speaker.members || [];
   if (!members.length) return state;
@@ -102,8 +104,9 @@ const addSpeakerStatus = document.querySelector("#add-speaker-status");
 
 async function loadSpeakers() {
   try {
-    const speakers = await api("/speakers");
-    speakerList = speakers;
+    speakerList = await api("/speakers");
+    const speakers = speakerList.filter(speaker => speaker.kind !== "group");
+    renderGroups(speakerList.filter(speaker => speaker.kind === "group"));
     document.querySelector("#speakers").innerHTML = speakers.map(speaker => {
       const id = escapeMarkup(speaker.speaker_id);
       return `
@@ -126,6 +129,23 @@ async function loadSpeakers() {
   }
 }
 
+function renderGroups(groups) {
+  document.querySelector("#groups").innerHTML = groups.map(group => {
+    const id = escapeMarkup(group.speaker_id);
+    const names = (group.members || []).map(member => member.name).join(", ");
+    return `
+      <div class="settings-row group-row ${group.online ? "is-online" : "is-offline"}">
+        <button type="button" class="speaker-row-main" data-group-open="${id}" aria-haspopup="dialog">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="row-text">
+            <span class="row-name">${escapeMarkup(speakerName(group))}</span>
+            <span class="row-sub">${escapeMarkup(names)}</span>
+          </span>
+        </button>
+      </div>`;
+  }).join("") || '<p class="empty-note">No groups yet. Use New group to play on several speakers at once.</p>';
+}
+
 function openSpeakerSheet(speakerId) {
   const speaker = speakerById(speakerId);
   if (!speaker) return;
@@ -140,6 +160,8 @@ function openSpeakerSheet(speakerId) {
   speakerSheetStatus.textContent = "";
   document.querySelector("#speaker-remove-confirm").hidden = true;
   renderSpeakerSheetGroupParts(speaker);
+  document.querySelector("#speaker-follows").hidden = !(speaker.following && speaker.source === "beolink");
+  document.querySelector("#speaker-follows-text").textContent = `Playing with ${speaker.following || ""}.`;
   openSheet(speakerSheet);
 }
 
@@ -218,6 +240,12 @@ document.addEventListener("click", async event => {
   // A click on the backdrop lands on the dialog element itself.
   if (event.target.matches && event.target.matches("dialog.sheet")) {
     event.target.close();
+    return;
+  }
+
+  const groupOpen = event.target.closest("[data-group-open]");
+  if (groupOpen) {
+    openGroupSheet(groupOpen.dataset.groupOpen);
     return;
   }
 
@@ -359,6 +387,134 @@ async function splitGroup() {
 }
 
 document.querySelector("#speaker-split").addEventListener("click", splitGroup);
+
+async function leaveGroup() {
+  const speakerId = document.querySelector("#speaker-rename-form").dataset.renameForm;
+  const token = await requestAccessCode();
+  if (!token) return;
+  try {
+    await api(`/speakers/${encodeURIComponent(speakerId)}/leave`, {
+      method: "POST",
+      headers: {"X-BEO-TOKEN": token}
+    });
+    speakerSheet.close();
+    await loadSpeakers();
+    window.dispatchEvent(new Event("speakers-updated"));
+  } catch (error) {
+    speakerSheetStatus.textContent = `Could not leave the group: ${error.message}`;
+  }
+}
+
+document.querySelector("#speaker-leave").addEventListener("click", leaveGroup);
+
+// A room group is chosen from the pair and the single speakers; a pair counts as one and is
+// saved as its two speakers. The order of the ticks is the group's order, so the first leads.
+const groupSheet = document.querySelector("#group-sheet");
+const groupSheetStatus = document.querySelector("#group-sheet-status");
+let groupEdit = {groupId: null, ticked: []};
+
+function groupChoices() {
+  return speakerList.filter(speaker => speaker.kind !== "group");
+}
+
+function choiceSpeakerIds(choice) {
+  return choice.kind === "pair" ? (choice.members || []).map(member => member.speaker_id) : [choice.speaker_id];
+}
+
+function renderGroupChoices() {
+  document.querySelector("#group-speaker-choices").innerHTML = groupChoices().map(choice => {
+    const id = escapeMarkup(choice.speaker_id);
+    const position = groupEdit.ticked.indexOf(choice.speaker_id);
+    const note = position === 0 ? "Leads" : (choice.members || []).length ? `${choice.members.length} speakers` : "";
+    return `
+      <label class="settings-row switch-row">
+        <input type="checkbox" class="switch" data-group-choice="${id}" ${position >= 0 ? "checked" : ""}>
+        <span class="row-text"><span class="row-name">${escapeMarkup(speakerName(choice))}</span>
+          <span class="row-sub">${escapeMarkup(note)}</span></span>
+      </label>`;
+  }).join("");
+}
+
+function openGroupSheet(groupId = null) {
+  const group = groupId ? speakerList.find(speaker => speaker.speaker_id === groupId) : null;
+  const memberIds = (group?.members || []).map(member => member.speaker_id);
+  const order = choice => memberIds.indexOf(choiceSpeakerIds(choice)[0]);
+  groupEdit = {
+    groupId: group ? group.speaker_id : null,
+    ticked: groupChoices().filter(choice => choiceSpeakerIds(choice).every(id => memberIds.includes(id)))
+      .sort((a, b) => order(a) - order(b)).map(choice => choice.speaker_id)
+  };
+  document.querySelector("#group-sheet-title").textContent = group ? speakerName(group) : "New group";
+  document.querySelector("#group-name-input").value = group ? speakerName(group) : "";
+  document.querySelector("#group-delete").hidden = !group;
+  groupSheetStatus.textContent = "";
+  renderGroupChoices();
+  openSheet(groupSheet);
+}
+
+document.querySelector("#new-group-open").addEventListener("click", () => openGroupSheet());
+
+document.addEventListener("change", event => {
+  const box = event.target.closest("[data-group-choice]");
+  if (!box) return;
+  const id = box.dataset.groupChoice;
+  groupEdit.ticked = box.checked
+    ? [...groupEdit.ticked.filter(item => item !== id), id]
+    : groupEdit.ticked.filter(item => item !== id);
+  renderGroupChoices();
+});
+
+async function saveGroup() {
+  const name = document.querySelector("#group-name-input").value.trim();
+  const speakerIds = groupEdit.ticked.flatMap(id =>
+    choiceSpeakerIds(speakerList.find(item => item.speaker_id === id)));
+  if (!name) {
+    groupSheetStatus.textContent = "Enter a group name.";
+    return;
+  }
+  if (speakerIds.length < 2) {
+    groupSheetStatus.textContent = "Tick at least two speakers.";
+    return;
+  }
+  const token = await requestAccessCode();
+  if (!token) return;
+  const editing = groupEdit.groupId;
+  try {
+    await api(editing ? `/speakers/groups/${encodeURIComponent(editing)}` : "/speakers/groups", {
+      method: editing ? "PUT" : "POST",
+      headers: {"Content-Type": "application/json", "X-BEO-TOKEN": token},
+      body: JSON.stringify(editing ? {name, speaker_ids: speakerIds} : {kind: "group", name, speaker_ids: speakerIds})
+    });
+    groupSheet.close();
+    await loadSpeakers();
+    window.dispatchEvent(new Event("speakers-updated"));
+  } catch (error) {
+    groupSheetStatus.textContent = `Could not save the group: ${error.message}`;
+  }
+}
+
+document.querySelector("#group-form").addEventListener("submit", event => {
+  event.preventDefault();
+  saveGroup();
+});
+
+async function deleteGroup() {
+  const token = await requestAccessCode();
+  if (!token) return;
+  try {
+    await api(`/speakers/groups/${encodeURIComponent(groupEdit.groupId)}`, {
+      method: "DELETE",
+      headers: {"X-BEO-TOKEN": token}
+    });
+    groupSheet.close();
+    await loadSpeakers();
+    window.dispatchEvent(new Event("speakers-updated"));
+  } catch (error) {
+    groupSheetStatus.textContent = `Could not delete the group: ${error.message}`;
+  }
+}
+
+document.querySelector("#group-delete").addEventListener("click", deleteGroup);
 
 async function scanForSpeakers() {
   const button = document.querySelector("#discover");

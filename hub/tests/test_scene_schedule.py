@@ -99,7 +99,7 @@ async def test_a_failing_part_marks_the_run_as_error(tmp_path: Path) -> None:
     hue.activate_scene.side_effect = RuntimeError("no bridge")
 
     async def run(item: Scene):
-        return await run_scene(item, lambda _id: None, AsyncMock(), hue, AsyncMock(), keep_playing_music=True)
+        return await run_scene(item, lambda _id: None, hue, AsyncMock(), keep_playing_music=True)
 
     scheduler, _ = make_scheduler(tmp_path, [scene], Clock(MONDAY), run)
     scheduler.tick()
@@ -154,7 +154,7 @@ async def run_music_scene(speaker: PlayingSpeaker, keep: bool):
     tidal = AsyncMock()
     tidal.collection_track_ids.return_value = ["1", "2"]
     results = await run_scene(
-        music_scene(), lambda _id: speaker, AsyncMock(), hue, tidal, keep_playing_music=keep
+        music_scene(), lambda _id: speaker, hue, tidal, keep_playing_music=keep
     )
     return results, hue
 

@@ -89,6 +89,8 @@ class SpeakerStatus:
     kind: str = "speaker"
     # Set on a pair or group: each member's id, name, online state and volume.
     members: list[dict[str, object]] = field(default_factory=list)
+    # On a single speaker: the name of the room group whose music it is playing along with.
+    following: str | None = None
 
 
 class MozartSpeaker:
@@ -399,9 +401,11 @@ class MozartSpeaker:
             raise ValueError("Presets must use a numeric Mozart preset id") from exc
         await self.client.activate_preset(preset_id)
 
-    async def set_grouping(self, leader_id: str, member_ids: list[str]) -> None:
-        del leader_id, member_ids
-        raise NotImplementedError("Speaker grouping requires the Phase 0 Beolink API shape")
+    async def leave_group(self) -> None:
+        """Stop playing along with another speaker; the speaker goes back to its own state."""
+        await self.client.post_beolink_leave(_request_timeout=STATUS_REQUEST_TIMEOUT_SECONDS)
+        self.status.source = None
+        self.status.following = None
 
 
 # A member that cannot be reached is skipped; one that answers with a refusal is not off.
@@ -891,6 +895,25 @@ class SpeakerManager:
         self.persist_groups()
         return speaker
 
+    def update_group(self, group_id: str, speaker_ids: list[str], name: str) -> GroupSpeaker:
+        """Change a room group's name and members; the first speaker leads."""
+        current = self.groups.get(group_id)
+        if current is None or current.group.kind != "group":
+            raise KeyError(group_id)
+        ids = list(dict.fromkeys(speaker_ids))
+        if len(ids) < 2 or any(speaker_id not in self.speakers for speaker_id in ids):
+            raise ValueError("Choose at least two known speakers")
+        label = name.strip()
+        if not label:
+            raise ValueError("Group name cannot be blank")
+        current.group.name = label
+        current.group.speaker_ids = ids
+        current.members = [self.speakers[i] for i in ids]
+        current.status.host = current.host
+        current.update_status()
+        self.persist_groups()
+        return current
+
     def split_group(self, group_id: str) -> GroupSpeaker | None:
         speaker = self.groups.pop(group_id, None)
         if speaker is None:
@@ -922,7 +945,23 @@ class SpeakerManager:
         statuses.extend(
             group.update_status() for group in self.groups.values() if group.group.kind == "group"
         )
+        self._mark_followers()
         return statuses
+
+    def _mark_followers(self) -> None:
+        """Name the room group a speaker plays along with: it follows while a member plays."""
+        for speaker in self.speakers.values():
+            speaker.status.following = None
+        for group in self.groups.values():
+            if group.group.kind != "group":
+                continue
+            online = [member for member in group.members if member.status.online]
+            leader = group._playing_member(online)
+            if leader is None:
+                continue
+            for member in online:
+                if member is not leader and member.status.source == "beolink":
+                    member.status.following = member.status.following or group.group.name
 
     async def set_up_groups(self) -> None:
         """At start: turn saved Play together choices into groups, then pair L and R speakers."""
@@ -983,10 +1022,3 @@ class SpeakerManager:
                 left, right = (second, first) if is_left(second.status.name) else (first, second)
                 self.create_group([left.speaker_id, right.speaker_id], "pair", name)
                 taken.update((left.speaker_id, right.speaker_id))
-
-    async def apply_grouping(self, leader_id: str, member_ids: list[str]) -> None:
-        leader = self.speakers.get(leader_id)
-        if leader is None:
-            raise ValueError(f"Unknown grouping leader: {leader_id}")
-        if not isinstance(member_ids, list):
-            raise TypeError("Grouping member_ids must be a list")

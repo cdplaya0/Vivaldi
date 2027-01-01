@@ -47,7 +47,7 @@ function harness(speakers) {
     },
     console,
   });
-  runScripts(vm, context, file => path.basename(file) === "app.js");
+  runScripts(vm, context, file => ["app.js", "speaker-pairs.js"].includes(path.basename(file)));
   return {
     element, requests, run: code => vm.runInContext(code, context),
     fire: async (name, event) => { for (const fn of listeners[name] || []) await fn(event); },
@@ -189,4 +189,109 @@ test("the sheet says the first online member leads when the first listed one is 
   const rows = h.element("#speaker-members-list").innerHTML;
   assert.match(rows, /Bedroom L<\/span>\s*<span class="row-sub">Offline/);
   assert.match(rows, /Bedroom R<\/span>\s*<span class="row-sub">Leads/);
+});
+
+// Saved room groups (VIVA-49, part room-groups): the Groups list, its sheet, Leave group and
+// the Play on picker.
+const KITCHEN = {...DEN, speaker_id: "speaker-4", name: "Kitchen", source: "beolink", following: "Downstairs"};
+const DOWNSTAIRS = {
+  speaker_id: "group-2", name: "Downstairs", online: true, kind: "group", source: "tidal",
+  members: [
+    {speaker_id: "speaker-3", name: "Den", online: true, volume: 10},
+    {speaker_id: "speaker-4", name: "Kitchen", online: true, volume: 40},
+    {speaker_id: "speaker-1", name: "Bedroom L", online: true, volume: 20},
+  ],
+};
+
+test("Settings lists a group with its member names under Groups, not among the speakers", async () => {
+  const h = harness([PAIR, DEN, KITCHEN, DOWNSTAIRS]);
+  await h.run("loadSpeakers()");
+
+  assert.doesNotMatch(h.element("#speakers").innerHTML, /data-speaker-open="group-2"/);
+  const groups = h.element("#groups").innerHTML;
+  assert.match(groups, /data-group-open="group-2"[\s\S]*Downstairs[\s\S]*Den, Kitchen, Bedroom L/);
+});
+
+test("a speaker that follows a group says Playing with it and its sheet offers Leave group", async () => {
+  const h = harness([DEN, KITCHEN, DOWNSTAIRS]);
+  await h.run("loadSpeakers()");
+  assert.equal(h.run("speakerSubline(" + JSON.stringify(KITCHEN) + ")"), "Playing with Downstairs");
+
+  h.run('openSpeakerSheet("speaker-4")');
+  assert.equal(h.element("#speaker-follows").hidden, false);
+  h.run('openSpeakerSheet("speaker-3")');
+  assert.equal(h.element("#speaker-follows").hidden, true);
+});
+
+test("Leave group posts to the speaker's leave route", async () => {
+  const h = harness([DEN, KITCHEN, DOWNSTAIRS]);
+  await h.run("loadSpeakers()");
+  h.run('openSpeakerSheet("speaker-4")');
+
+  await h.run("leaveGroup()");
+
+  const post = h.requests.find(request => request.method === "POST");
+  assert.equal(post.url, "/speakers/speaker-4/leave");
+  assert.equal(post.headers["X-BEO-TOKEN"], "token");
+});
+
+test("a new group saves its ticked speakers in tick order, a pair as its two speakers", async () => {
+  const h = harness([PAIR, DEN, KITCHEN]);
+  await h.run("loadSpeakers()");
+  h.run("openGroupSheet()");
+  h.element("#group-name-input").value = " Evening ";
+  for (const id of ["speaker-4", "group-1", "speaker-3"]) {
+    await h.fire("change", {target: {closest: selector => selector === "[data-group-choice]" ? {dataset: {groupChoice: id}, checked: true} : null}});
+  }
+  assert.match(h.element("#group-speaker-choices").innerHTML, /Kitchen<\/span>\s*<span class="row-sub">Leads/);
+
+  await h.run("saveGroup()");
+
+  const post = h.requests.find(request => request.method === "POST");
+  assert.equal(post.url, "/speakers/groups");
+  assert.deepEqual(JSON.parse(post.body), {
+    kind: "group", name: "Evening", speaker_ids: ["speaker-4", "speaker-1", "speaker-2", "speaker-3"],
+  });
+});
+
+test("a group needs a name and two speakers before it saves", async () => {
+  const h = harness([DEN, KITCHEN]);
+  await h.run("loadSpeakers()");
+  h.run("openGroupSheet()");
+  await h.run("saveGroup()");
+  assert.equal(h.element("#group-sheet-status").textContent, "Enter a group name.");
+  h.element("#group-name-input").value = "Solo";
+  await h.run("saveGroup()");
+  assert.equal(h.element("#group-sheet-status").textContent, "Tick at least two speakers.");
+  assert.equal(h.requests.filter(request => request.method === "POST").length, 0);
+});
+
+test("an existing group's sheet ticks its members in its order, saves with PUT and can be deleted", async () => {
+  const h = harness([PAIR, DEN, KITCHEN, DOWNSTAIRS]);
+  await h.run("loadSpeakers()");
+  h.run('openGroupSheet("group-2")');
+  assert.equal(h.element("#group-delete").hidden, false);
+  assert.equal(h.element("#group-name-input").value, "Downstairs");
+  assert.equal(h.run("JSON.stringify(groupEdit.ticked)"), '["speaker-3","speaker-4"]');
+
+  await h.run("saveGroup()");
+  const put = h.requests.find(request => request.method === "PUT");
+  assert.equal(put.url, "/speakers/groups/group-2");
+  assert.deepEqual(JSON.parse(put.body), {name: "Downstairs", speaker_ids: ["speaker-3", "speaker-4"]});
+
+  await h.run("deleteGroup()");
+  assert.equal(h.requests.find(request => request.method === "DELETE").url, "/speakers/groups/group-2");
+});
+
+test("Play on lists the pair and the groups as Rooms with their speaker counts, then single speakers", () => {
+  const h = harness([]);
+  const markup = h.run(`playOnMarkup(${JSON.stringify([DEN, DOWNSTAIRS, PAIR, KITCHEN])}, value => String(value).replace(/</g, "&lt;"))`);
+  assert.equal(
+    markup,
+    '<optgroup label="Rooms">' +
+      '<option value="group-1" data-name="Bedroom">Bedroom · 2 speakers</option>' +
+      '<option value="group-2" data-name="Downstairs">Downstairs · 3 speakers</option></optgroup>' +
+      '<optgroup label="Speakers"><option value="speaker-3" data-name="Den &lt;big>">Den &lt;big></option>' +
+      '<option value="speaker-4" data-name="Kitchen">Kitchen</option></optgroup>'
+  );
 });

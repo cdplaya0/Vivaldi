@@ -32,7 +32,7 @@ function createHarness({initialView = "listen", speaker = "spk"} = {}) {
         toggle() {}, contains: name => classes.has(name),
       },
       textContent: "", value: "", hidden: false, disabled: false,
-      selectedOptions: [{textContent: "Kitchen"}],
+      selectedOptions: [{dataset: {name: "Kitchen"}}],
       addEventListener(name, fn) { (listeners[name] ||= []).push(fn); },
       setPointerCapture() {}, setAttribute() {}, removeAttribute() {},
       getAttribute: () => null, focus() {}, closest: () => null,

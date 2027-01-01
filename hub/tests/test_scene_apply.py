@@ -23,9 +23,6 @@ class FakeSpeaker:
     async def set_preset(self, preset: str) -> None:
         pass
 
-    async def set_grouping(self, leader_id: str, member_ids: list[str]) -> None:
-        pass
-
 
 @pytest.mark.asyncio
 async def test_apply_runs_actions_and_reports_offline() -> None:
