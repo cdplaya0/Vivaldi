@@ -2156,6 +2156,10 @@ label.settings-row:hover {
   gap: 8px;
 }
 
+.sheet-form[hidden] {
+  display: none;
+}
+
 .sheet-form + .sheet-form {
   padding-top: 16px;
   border-top: 1px solid var(--line);
