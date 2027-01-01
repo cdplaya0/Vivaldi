@@ -546,12 +546,22 @@
   letter-spacing: 0.14em;
 }
 
-.speaker-select-control select {
+/* The Listen page is also an .app-page, so these rules name .listen-screen to outrank the light
+   pages' shared .app-page select field, which loads later and would put a paper background
+   under the white text. */
+.listen-screen .speaker-select-control select {
   border-color: rgb(255 255 255 / 0.2);
   border-radius: 6px;
   background: rgb(18 19 21 / 0.34);
   color: #fff;
   font-size: 16px;
+}
+
+/* The open list cannot show the page through the see-through field, so its options carry their
+   own dark background. */
+.listen-screen .speaker-select-control select option {
+  background: #202125;
+  color: #fff;
 }
 
 .artwork-volume-control {
@@ -922,19 +932,10 @@
     margin-bottom: 6px;
   }
 
-  .speaker-select-control select {
+  .listen-screen .speaker-select-control select {
     width: 100%;
     min-height: 46px;
-    border-color: rgb(255 255 255 / 0.2);
-    border-radius: 6px;
-    background: rgb(18 19 21 / 0.34);
-    color: #fff;
     font-size: 15px;
-  }
-
-  .speaker-select-control select option {
-    background: #202125;
-    color: #fff;
   }
 
   .playback-controls {
