@@ -2191,6 +2191,7 @@ label.settings-row:hover {
 
 .sheet select,
 .sheet input[type="text"],
+.sheet input[type="time"],
 .sheet input[type="password"] {
   min-height: 44px;
   padding: 0 12px;
@@ -2359,6 +2360,7 @@ a.primary-button {
   font-size: 13px;
 }
 
-.schedule-row .text-button {
+.schedule-row .text-button,
+#scene-schedule-add {
   justify-self: start;
 }

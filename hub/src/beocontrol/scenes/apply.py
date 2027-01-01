@@ -27,7 +27,7 @@ async def apply_scene(
     get_speaker: Callable[[str], SpeakerClient | None],
     apply_grouping: Callable[[str, list[str]], Awaitable[None]] | None = None,
     *,
-    keep_playing_music: bool = False,
+    playing: frozenset[str] = frozenset(),
 ) -> list[SceneApplyResult]:
     results: list[SceneApplyResult] = []
     for action in scene.actions:
@@ -36,7 +36,7 @@ async def apply_scene(
             results.append(SceneApplyResult(speaker_id=action.speaker_id, status="offline"))
             continue
         try:
-            if keep_playing_music and await _already_playing(speaker):
+            if action.speaker_id in playing:
                 # Changing source, sound preset or grouping would cut off what plays.
                 if action.volume is not None:
                     await speaker.set_volume(action.volume)
@@ -86,7 +86,9 @@ async def run_scene(
     With keep_playing_music (scheduled runs), a speaker that already reports "started" keeps
     its source, sound, grouping and music and only gets its volume; the lights are still set.
     """
-    results: list[SceneResult] = list(await apply_scene(scene, get_speaker, apply_grouping, keep_playing_music=keep_playing_music)
+    playing = await _playing_speakers(scene, get_speaker) if keep_playing_music else frozenset()
+    results: list[SceneResult] = list(
+        await apply_scene(scene, get_speaker, apply_grouping, playing=playing)
     )
     if scene.hue_scene_id:
         try:
@@ -98,12 +100,12 @@ async def run_scene(
                 HueSceneApplyResult(hue_scene_id=scene.hue_scene_id, status="error", message=str(exc))
             )
     if scene.music:
-        results.append(await _start_music(scene, get_speaker, tidal, keep_playing_music))
+        results.append(await _start_music(scene, get_speaker, tidal, scene.music.speaker_id in playing))
     return results
 
 
 async def _start_music(
-    scene: Scene, get_speaker: Callable[[str], Any], tidal: Any, keep_playing_music: bool
+    scene: Scene, get_speaker: Callable[[str], Any], tidal: Any, music_playing: bool
 ) -> SceneMusicApplyResult:
     music = scene.music
     assert music is not None
@@ -111,7 +113,7 @@ async def _start_music(
     if speaker is None:
         return SceneMusicApplyResult(music_speaker_id=music.speaker_id, status="offline")
     try:
-        if keep_playing_music and await _already_playing(speaker):
+        if music_playing:
             return SceneMusicApplyResult(
                 music_speaker_id=music.speaker_id, status="skipped", message="Already playing"
             )
@@ -123,6 +125,19 @@ async def _start_music(
     except Exception as exc:
         logger.exception("Could not start scene music on speaker %s", music.speaker_id)
         return SceneMusicApplyResult(music_speaker_id=music.speaker_id, status="error", message=str(exc))
+
+
+async def _playing_speakers(scene: Scene, get_speaker: Callable[[str], Any]) -> frozenset[str]:
+    # Read once before any change: setting a source or preset can itself start playback.
+    ids = {action.speaker_id for action in scene.actions}
+    if scene.music:
+        ids.add(scene.music.speaker_id)
+    playing: set[str] = set()
+    for speaker_id in ids:
+        speaker = get_speaker(speaker_id)
+        if speaker is not None and await _already_playing(speaker):
+            playing.add(speaker_id)
+    return frozenset(playing)
 
 
 async def _already_playing(speaker: Any) -> bool:

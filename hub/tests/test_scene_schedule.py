@@ -130,6 +130,8 @@ class PlayingSpeaker:
 
     async def set_preset(self, preset: str) -> None:
         self.changes.append(f"preset {preset}")
+        if self.playing is False:
+            self.playing = True
 
     async def rebuild_tidal_queue(self, track_ids, resume=False) -> None:
         await self.rebuild(track_ids, resume=resume)
