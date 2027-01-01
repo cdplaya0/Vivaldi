@@ -145,4 +145,5 @@ async def _already_playing(speaker: Any) -> bool:
     try:
         return await speaker.is_playing()
     except UPSTREAM_ERRORS:
+        logger.warning("Could not read whether the speaker is playing", exc_info=True)
         return False
