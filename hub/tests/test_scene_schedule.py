@@ -171,12 +171,21 @@ async def test_scheduled_run_keeps_music_that_is_playing_but_sets_volume_and_lig
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("playing", [False, ConnectionError("status unreadable")])
-async def test_scheduled_run_starts_music_on_an_idle_or_unreadable_speaker(playing) -> None:
-    speaker = PlayingSpeaker(playing=playing)
+async def test_scheduled_run_starts_music_on_an_idle_speaker() -> None:
+    speaker = PlayingSpeaker(playing=False)
     await run_music_scene(speaker, keep=True)
     speaker.rebuild.assert_awaited_once_with(["1", "2"], resume=False)
     assert speaker.changes == ["source tidal", "sound", "preset warm"]
+
+
+@pytest.mark.asyncio
+async def test_scheduled_run_leaves_a_speaker_alone_when_its_state_cannot_be_read() -> None:
+    # Source: the captain chose to count no answer as playing (review question, VIVA-52).
+    speaker = PlayingSpeaker(playing=ConnectionError("status unreadable"))
+    await run_music_scene(speaker, keep=True)
+    speaker.rebuild.assert_not_awaited()
+    assert speaker.changes == []
+    assert speaker.volume == 25
 
 
 @pytest.mark.asyncio

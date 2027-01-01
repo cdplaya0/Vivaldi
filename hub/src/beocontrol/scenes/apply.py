@@ -141,9 +141,12 @@ async def _playing_speakers(scene: Scene, get_speaker: Callable[[str], Any]) -> 
 
 
 async def _already_playing(speaker: Any) -> bool:
-    # An unreadable state counts as idle: the scene should still start its music.
+    # An unreadable state counts as playing: a timed scene must never cut off what may be playing.
     try:
         return await speaker.is_playing()
     except UPSTREAM_ERRORS:
-        logger.warning("Could not read whether the speaker is playing", exc_info=True)
-        return False
+        logger.warning(
+            "Could not read whether speaker %s is playing; leaving it alone",
+            getattr(speaker, "speaker_id", "?"), exc_info=True,
+        )
+        return True
