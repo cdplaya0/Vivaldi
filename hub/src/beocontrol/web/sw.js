@@ -1,5 +1,5 @@
 // Bump CACHE_VERSION whenever a shell file changes so installed apps drop the old copy.
-const CACHE_VERSION = "shell-10";
+const CACHE_VERSION = "shell-11";
 const CACHE_NAME = `vivaldi-${CACHE_VERSION}`;
 const SHELL = [
   "/",
@@ -14,6 +14,7 @@ const SHELL = [
   "/static/hue.js",
   "/static/tidal-core.js",
   "/static/tidal-playback.js",
+  "/static/tidal-queue-edit.js",
   "/static/tidal-queue.js",
   "/static/tidal-album-view.js",
   "/static/tidal-now-playing.js",
