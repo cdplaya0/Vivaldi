@@ -236,7 +236,6 @@ class _FakeClient:
     [("started", True), ("buffering", True), ("paused", False), ("stopped", False), ("idle", False), (None, False)],
 )
 async def test_speaker_counts_started_and_buffering_as_playing(state, playing) -> None:
-    # Source: live run on the Bedroom speaker missed a playing speaker; the Hue automations count buffering too.
     speaker = MozartSpeaker("kitchen", "127.0.0.1")
     speaker.client = _FakeClient(state)
     assert await speaker.is_playing() is playing

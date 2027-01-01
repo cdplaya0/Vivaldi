@@ -83,7 +83,7 @@ async def run_scene(
 ) -> list[SceneResult]:
     """Apply speakers, the Hue scene and the music; each part reports on its own.
 
-    With keep_playing_music (scheduled runs), a speaker that already reports "started" keeps
+    With keep_playing_music (scheduled runs), a speaker that is already playing (or whose state cannot be read) keeps
     its source, sound, grouping and music and only gets its volume; the lights are still set.
     """
     playing = await _playing_speakers(scene, get_speaker) if keep_playing_music else frozenset()
